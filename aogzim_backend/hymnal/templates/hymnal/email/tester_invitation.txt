@@ -1,0 +1,31 @@
+{% comment %}
+The plain-text half, matching the HTML above.
+
+Not decoration: some clients show this instead, an HTML-only message scores
+worse with spam filters, and the Play link has to survive being copied out of
+a text window by hand.
+{% endcomment %}ASSEMBLIES OF GOD CHURCH ZIMBABWE
+Hymnal App - Beta Testing Programme
+
+YOU'RE INVITED
+
+Dear {{ tester_name }},
+
+Thank you for signing up to test the official AOG Zimbabwe Hymnal App. You are
+now invited to join our beta testing programme and help us improve the
+application before its public release.
+
+Join the testing programme on Google Play:
+
+{{ play_url }}
+
+Please sign in to Google Play using the same Google account you used when
+registering as a tester.
+
+--
+Assemblies of God Church Zimbabwe
+Thank you for helping us build a better digital experience for the Church.
+{{ site_url }}
+
+You are receiving this because you signed up as a tester at {{ site_url_label }}.
+Reply with "unsubscribe" and we will take you off the list.

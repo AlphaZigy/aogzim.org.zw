@@ -1,0 +1,13 @@
+{% comment %}
+The WhatsApp invitation. Plain text on purpose — no markdown, no formatting.
+{% endcomment %}Hello! 👋
+
+Thank you for signing up to test the AOG Zimbabwe Hymnal App.
+
+You can now join the official testing programme using the link below:
+
+{{ play_url }}
+
+Please join using the same Google account you used when registering.
+
+Thank you for helping us improve the app! 🙏

@@ -1,0 +1,23 @@
+User-agent: *
+Allow: /
+
+# Sitemap location
+Sitemap: https://www.aogzim.org.zw/sitemap.xml
+
+# Crawl-delay for polite crawling
+Crawl-delay: 1
+
+# Build assets and images
+Allow: /assets/
+Allow: /img/
+
+# Block access to sensitive files (if any)
+Disallow: /cgi-bin/
+Disallow: /*.log$
+Disallow: /temp/
+Disallow: /backup/
+
+# The Django admin and the API are not for crawlers
+Disallow: /admin/
+Disallow: /cpanel/
+Disallow: /api/

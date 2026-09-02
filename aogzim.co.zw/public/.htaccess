@@ -1,0 +1,25 @@
+# Single-page-app fallback: every path that is not a real file or directory is
+# served by index.html so React Router can resolve it (including the legacy
+# *.html addresses, which redirect to their new routes).
+<IfModule mod_rewrite.c>
+  RewriteEngine On
+  RewriteBase /
+  RewriteRule ^index\.html$ - [L]
+
+  # Django owns /api and /admin. Without this they fall through to the SPA
+  # fallback below and every API call quietly returns the HTML shell.
+  RewriteCond %{REQUEST_URI} ^/(api|admin|static|media)(/|$)
+  RewriteRule ^ - [L]
+
+  RewriteCond %{REQUEST_FILENAME} !-f
+  RewriteCond %{REQUEST_FILENAME} !-d
+  RewriteRule . /index.html [L]
+</IfModule>
+
+# Long-lived caching for the fingerprinted build assets
+<IfModule mod_expires.c>
+  ExpiresActive On
+  <FilesMatch "\.(js|css|woff2?|png|jpe?g|gif|svg|ico)$">
+    ExpiresDefault "access plus 1 year"
+  </FilesMatch>
+</IfModule>

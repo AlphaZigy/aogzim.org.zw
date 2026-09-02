@@ -1,0 +1,117 @@
+{% comment %}
+The tester invitation.
+
+Deliberately plain: no <style> block, no classes, no media queries — every rule
+is an inline attribute on the element it applies to. Gmail strips <style> in
+several of its clients, so anything that lives there is a rule that some
+readers simply do not get.
+
+Context:
+  tester_name   the tester's first name, or "Tester" if we have no usable one
+  play_url      settings.PLAY_TESTING_URL
+  site_url      settings.SITE_URL
+{% endcomment %}<!DOCTYPE html>
+<html lang="en">
+<body style="margin:0;padding:0;background:#233E4D;font-family:Arial,Helvetica,sans-serif;">
+
+<table width="100%" cellpadding="0" cellspacing="0" border="0" style="padding:40px 15px;background:#233E4D;">
+<tr>
+<td align="center">
+
+{% comment %}
+width="100%" with max-width, rather than width="600": a fixed 600 forces a
+sideways scroll on a phone in clients that ignore CSS widths. Identical on a
+desktop, correct on a handset.
+{% endcomment %}<table width="100%" cellpadding="0" cellspacing="0" border="0" style="max-width:600px;background:#264454;border:1px solid #31566A;border-radius:18px;overflow:hidden;">
+
+    <!-- HEADER -->
+    <tr>
+        <td align="center" style="padding:35px 30px;background:#233E4D;">
+            <img src="{{ site_url }}/img/logo.png"
+                 alt="AOG Zimbabwe"
+                 width="100"
+                 style="width:100px;height:auto;margin-bottom:20px;">
+
+            <p style="margin:0 0 10px;color:#FE862A;font-size:11px;font-weight:bold;letter-spacing:3px;">
+                DIGITAL MINISTRY INITIATIVE
+            </p>
+
+            <h1 style="margin:0;color:#F5F5F5;font-size:32px;">
+                Hymnal App
+            </h1>
+
+            <p style="margin:10px 0 0;color:#9AAABA;font-size:12px;letter-spacing:2px;">
+                BETA TESTING PROGRAMME
+            </p>
+        </td>
+    </tr>
+
+    <!-- CONTENT -->
+    <tr>
+        <td style="padding:40px 45px;text-align:center;">
+
+            <div style="display:inline-block;background:#FE862A;color:#233E4D;padding:8px 18px;border-radius:20px;font-size:11px;font-weight:bold;letter-spacing:1px;margin-bottom:22px;">
+                YOU'RE INVITED
+            </div>
+
+            <h2 style="margin:0 0 18px;color:#F5F5F5;font-size:26px;">
+                Welcome to the Testing Programme
+            </h2>
+
+            <p style="margin:0 0 20px;color:#9AAABA;font-size:15px;line-height:25px;">
+                Dear {{ tester_name }},
+            </p>
+
+            <p style="margin:0 0 25px;color:#9AAABA;font-size:15px;line-height:25px;">
+                Thank you for signing up to test the official
+                <strong style="color:#F5F5F5;">AOG Zimbabwe Hymnal App.</strong>
+                You are now invited to join our beta testing programme and help us improve the application before its public release.
+            </p>
+
+            <!-- CTA -->
+            <a href="{{ play_url }}"
+               style="display:inline-block;background:#FE862A;color:#233E4D;padding:16px 30px;border-radius:8px;font-size:15px;font-weight:bold;text-decoration:none;">
+                {# nbsp keeps the arrow with the last word when the label wraps #}
+                Join the Testing Programme&nbsp;&rarr;
+            </a>
+
+            <p style="margin:28px 0 0;color:#9AAABA;font-size:13px;line-height:22px;">
+                Please sign in to Google Play using the same Google account you used when registering as a tester.
+            </p>
+
+        </td>
+    </tr>
+
+    <!-- FOOTER -->
+    <tr>
+        <td align="center" style="padding:25px;background:#2A4B5C;border-top:1px solid #31566A;">
+
+            <p style="margin:0 0 8px;color:#F5F5F5;font-size:14px;font-weight:bold;">
+                Assemblies of God Church Zimbabwe
+            </p>
+
+            <p style="margin:0 0 10px;color:#9AAABA;font-size:11px;">
+                Thank you for helping us build a better digital experience for the Church.
+            </p>
+
+            {% comment %}
+            Says why it arrived and how to stop it. Filters look for both, and a
+            reader who cannot remember signing up is the one who reports spam.
+            {% endcomment %}
+            <p style="margin:0;color:#7A8B99;font-size:10px;line-height:16px;">
+                You are receiving this because you signed up as a tester at
+                <a href="{{ site_url }}/hymnal/testers" style="color:#9AAABA;text-decoration:underline;">{{ site_url_label }}</a>.
+                Reply with &ldquo;unsubscribe&rdquo; and we will take you off the list.
+            </p>
+
+        </td>
+    </tr>
+
+</table>
+
+</td>
+</tr>
+</table>
+
+</body>
+</html>
