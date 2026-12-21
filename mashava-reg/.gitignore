@@ -1,4 +1,6 @@
 node_modules
 dist
+# Zipped builds made for uploading to cPanel
+*.zip
 *.local
 .env
