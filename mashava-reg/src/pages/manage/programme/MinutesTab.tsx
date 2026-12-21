@@ -9,7 +9,7 @@
 import { useState } from 'react'
 import { ChevronLeft, NotebookPen, Plus } from 'lucide-react'
 
-import { useMeeting, useMeetings, useProgrammeMeta, useSaveMeeting, type Meeting, type MeetingInput } from '../../../lib/operations'
+import { formatDay, useMeeting, useMeetings, useProgrammeMeta, useSaveMeeting, type Meeting, type MeetingInput } from '../../../lib/operations'
 import { today } from '../../../lib/finance'
 import { Button, Card, EmptyState, Notice, Pill, Sheet, Skeleton, TextAreaField, TextField } from '../../../components/ui'
 import { problemOf } from '../books/shared'
@@ -44,7 +44,7 @@ export default function MinutesTab({ eventId, canManage, canAssign }: { eventId:
                   <span className="min-w-0 flex-1">
                     <span className="block font-semibold">{meeting.title}</span>
                     <span className="block text-[0.8125rem] text-muted">
-                      {meeting.held_on}
+                      {formatDay(meeting.held_on)}
                       {meeting.venue ? ` · ${meeting.venue}` : ''} · recorded by {meeting.recorded_by}
                     </span>
                   </span>
@@ -85,7 +85,7 @@ function MeetingView({ eventId, id, canManage, canAssign, onBack, onEdit, editin
               <div>
                 <p className="text-xl font-bold">{data.title}</p>
                 <p className="text-sm text-muted">
-                  {data.held_on}
+                  {formatDay(data.held_on)}
                   {data.venue ? ` · ${data.venue}` : ''}
                   {data.chaired_by ? ` · chaired by ${data.chaired_by}` : ''}
                 </p>
@@ -110,7 +110,7 @@ function MeetingView({ eventId, id, canManage, canAssign, onBack, onEdit, editin
               {data.actions.length === 0 ? <li className="text-muted">None recorded.</li> : null}
               {data.actions.map((task) => (
                 <li key={task.id} className={task.done ? 'text-muted line-through' : ''}>
-                  {task.title} — <span className="text-muted">{task.who}{task.due_on ? `, by ${task.due_on}` : ''}</span>
+                  {task.title} — <span className="text-muted">{task.who}{task.due_on ? `, by ${formatDay(task.due_on)}` : ''}</span>
                 </li>
               ))}
             </ul>

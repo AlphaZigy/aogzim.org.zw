@@ -12,6 +12,7 @@ import { Pencil, Plus, Speaker } from 'lucide-react'
 
 import { useBudget } from '../../../lib/finance'
 import {
+  formatDay,
   useEquipment,
   useLogisticsMeta,
   useSaveEquipment,
@@ -102,14 +103,14 @@ export default function EquipmentTab({ eventId, canManage, canSeeBudget }: { eve
                         </p>
                         {row.needed_from ? (
                           <p className="text-[0.8125rem] text-muted">
-                            Needed {row.needed_from}
-                            {row.needed_until && row.needed_until !== row.needed_from ? ` to ${row.needed_until}` : ''}
+                            Needed {formatDay(row.needed_from)}
+                            {row.needed_until && row.needed_until !== row.needed_from ? ` to ${formatDay(row.needed_until)}` : ''}
                           </p>
                         ) : null}
                         {row.budget_line_label ? <p className="text-[0.8125rem] text-muted">Budget: {row.budget_line_label}</p> : null}
                         {row.notes ? <p className="text-[0.8125rem] text-muted">{row.notes}</p> : null}
                       </div>
-                      <div className="flex flex-wrap items-center gap-2">
+                      <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto">
                         <Pill tone={TONE[row.status]}>{row.status_label}</Pill>
                         {canManage && next ? (
                           <Button variant="secondary" className="px-3 py-1.5 text-sm" busy={save.isPending && save.variables?.id === row.id} onClick={() => advance(row)}>

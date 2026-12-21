@@ -358,7 +358,7 @@ FINANCE_TENDERS = [
     tuple(pair.split(":", 1))
     for pair in env.list(
         "FINANCE_TENDERS",
-        default=["USD:US dollars", "ZAR:Rand", "ZWG:ZiG cash", "RTGS:RTGS / bank ZiG"],
+        default=["USD:US dollars", "ZAR:Rand", "ZWG:ZiG"],
     )
 ]
 

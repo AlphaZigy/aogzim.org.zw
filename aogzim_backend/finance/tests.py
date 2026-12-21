@@ -155,7 +155,7 @@ class AccessTests(BooksCase):
     def test_meta_lists_the_configured_tenders(self):
         self.as_(self.coordinator)
         tenders = [t["value"] for t in self.client.get(self.url("finance-meta")).data["tenders"]]
-        self.assertEqual(tenders, ["USD", "ZAR", "ZWG", "RTGS"])
+        self.assertEqual(tenders, ["USD", "ZAR", "ZWG"])
 
 
 # -------------------------------------------------------------- collections --
@@ -167,7 +167,7 @@ class CollectionTests(BooksCase):
         self.as_(self.treasurer)
 
     def test_amounts_are_kept_per_tender(self):
-        response = self.collection({"USD": "120", "ZAR": "350", "ZWG": "0", "RTGS": None})
+        response = self.collection({"USD": "120", "ZAR": "350", "ZWG": None})
         self.assertEqual(response.status_code, 201, response.data)
         self.assertEqual(
             {a["tender"]: a["amount"] for a in response.data["amounts"]},

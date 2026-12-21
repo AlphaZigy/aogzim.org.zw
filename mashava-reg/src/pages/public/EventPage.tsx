@@ -114,11 +114,9 @@ export default function EventPage() {
               </div>
             </Card>
           ) : null}
-
-          {event.programme_published ? <ProgrammeSection slug={event.slug} /> : null}
         </div>
 
-        <Card className="lg:sticky lg:top-6">
+        <Card className="lg:sticky lg:top-6 lg:row-span-2">
           <div className="flex items-center justify-between gap-3">
             <p className="section-title">Fees</p>
             {event.current_period ? <Pill>{event.current_period}</Pill> : null}
@@ -175,6 +173,14 @@ export default function EventPage() {
             </Link>
           </div>
         </Card>
+
+        {/* After the fees in the markup, so on a phone Register comes first;
+            on a wide screen it drops back under the event's details. */}
+        {event.programme_published ? (
+          <div className="lg:col-start-1">
+            <ProgrammeSection slug={event.slug} />
+          </div>
+        ) : null}
       </div>
     </PublicShell>
   )

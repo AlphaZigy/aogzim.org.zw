@@ -9,6 +9,7 @@ import { useMemo, useState } from 'react'
 import { CheckCircle2, Circle, ListTodo, Pencil, Plus } from 'lucide-react'
 
 import {
+  formatDay,
   useProgrammeMeta,
   useRemoveTask,
   useSaveTask,
@@ -99,7 +100,7 @@ export default function TasksTab({ eventId, canManage, meetingId }: { eventId: n
                     </p>
                   </div>
                   <div className="flex shrink-0 items-center gap-2">
-                    {task.due_on && !task.done ? <Pill tone={due}>{task.due_on}</Pill> : null}
+                    {task.due_on && !task.done ? <Pill tone={due}>{formatDay(task.due_on)}</Pill> : null}
                     {canManage ? (
                       <button type="button" className="btn btn-quiet px-2 py-1" onClick={() => setEditing(task)} aria-label={`Edit ${task.title}`}>
                         <Pencil size={15} aria-hidden />
