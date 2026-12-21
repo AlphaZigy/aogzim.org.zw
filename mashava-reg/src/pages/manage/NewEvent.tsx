@@ -12,11 +12,20 @@ import { Link, useNavigate } from 'react-router-dom'
 import { zodResolver } from '@hookform/resolvers/zod'
 import { useForm } from 'react-hook-form'
 import { z } from 'zod'
-import { CalendarDays, ChevronLeft, Hash, MapPin, Plus, Type } from 'lucide-react'
+import { CalendarDays, ChevronLeft, Church, Hash, MapPin, Plus, Type } from 'lucide-react'
 
 import { ApiError, type FieldErrors } from '../../lib/api'
 import { useCreateEvent, type EventDetail } from '../../lib/events'
-import { Button, Card, Notice, PageTitle, Switch, TextField } from '../../components/ui'
+import { useMinistries } from '../../lib/people'
+import {
+  Button,
+  Card,
+  Notice,
+  PageTitle,
+  SelectField,
+  Switch,
+  TextField,
+} from '../../components/ui'
 
 const schema = z
   .object({
@@ -27,6 +36,7 @@ const schema = z
       .min(2, 'A short code, e.g. NYC26.')
       .max(20, 'Twenty characters at most.'),
     venue: z.string().trim(),
+    ministry: z.string(),
     starts_on: z.string(),
     ends_on: z.string(),
   })
@@ -40,13 +50,14 @@ type Values = z.infer<typeof schema>
 export default function NewEvent() {
   const navigate = useNavigate()
   const create = useCreateEvent()
+  const { data: ministries } = useMinistries()
   const [paymentRequired, setPaymentRequired] = useState(true)
   const [problem, setProblem] = useState('')
   const [serverErrors, setServerErrors] = useState<FieldErrors>({})
 
   const form = useForm<Values>({
     resolver: zodResolver(schema),
-    defaultValues: { name: '', code: '', venue: '', starts_on: '', ends_on: '' },
+    defaultValues: { name: '', code: '', venue: '', ministry: '', starts_on: '', ends_on: '' },
   })
 
   const submit = form.handleSubmit(async (values) => {
@@ -55,6 +66,7 @@ export default function NewEvent() {
     try {
       const event = await create.mutateAsync({
         ...values,
+        ministry: values.ministry ? Number(values.ministry) : null,
         starts_on: values.starts_on || null,
         ends_on: values.ends_on || null,
         payment_required: paymentRequired,
@@ -112,6 +124,20 @@ export default function NewEvent() {
               error={errorFor('code')}
               {...form.register('code')}
             />
+            <SelectField
+              label="Ministry"
+              icon={Church}
+              hint="Empty for a national event the events team runs for everyone."
+              error={errorFor('ministry')}
+              {...form.register('ministry')}
+            >
+              <option value="">National — no single ministry</option>
+              {(ministries ?? []).map((ministry) => (
+                <option key={ministry.id} value={ministry.id}>
+                  {ministry.name}
+                </option>
+              ))}
+            </SelectField>
             <TextField
               label="Venue"
               icon={MapPin}

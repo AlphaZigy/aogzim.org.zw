@@ -12,8 +12,8 @@ import { zodResolver } from '@hookform/resolvers/zod'
 import { useForm } from 'react-hook-form'
 import { z } from 'zod'
 import {
-  Building2,
   CalendarDays,
+  Church,
   DollarSign,
   Hash,
   Mail,
@@ -27,6 +27,7 @@ import {
 import { ApiError, type FieldErrors } from '../../../lib/api'
 import { fromLocalInput, toLocalInput } from '../../../lib/datetime'
 import { useSetEventState, useUpdateEvent, type EventDetail } from '../../../lib/events'
+import { useMinistries } from '../../../lib/people'
 import {
   Button,
   Card,
@@ -44,7 +45,7 @@ const schema = z.object({
     .trim()
     .min(2, 'A short code, e.g. NYC26.')
     .max(20, 'Twenty characters at most.'),
-  department: z.string().trim(),
+  ministry: z.string(),
   description: z.string(),
   venue: z.string().trim(),
   starts_on: z.string(),
@@ -70,6 +71,7 @@ export default function DetailsPanel({
   allowed: Record<string, boolean>
 }) {
   const update = useUpdateEvent(event.id)
+  const { data: ministries } = useMinistries()
   const setState = useSetEventState(event.id)
 
   const [saved, setSaved] = useState(false)
@@ -86,7 +88,7 @@ export default function DetailsPanel({
     values: {
       name: event.name,
       code: event.code,
-      department: event.department,
+      ministry: event.ministry ? String(event.ministry) : '',
       description: event.description,
       venue: event.venue,
       starts_on: event.starts_on ?? '',
@@ -119,6 +121,7 @@ export default function DetailsPanel({
     try {
       await update.mutateAsync({
         ...values,
+        ministry: values.ministry ? Number(values.ministry) : null,
         starts_on: values.starts_on || null,
         ends_on: values.ends_on || null,
         capacity: values.capacity === '' ? null : Number(values.capacity),
@@ -213,12 +216,24 @@ export default function DetailsPanel({
                 error={errorFor('code')}
                 {...form.register('code')}
               />
-              <TextField
-                label="Department"
-                icon={Building2}
-                error={errorFor('department')}
-                {...form.register('department')}
-              />
+              <SelectField
+                label="Ministry"
+                icon={Church}
+                error={errorFor('ministry')}
+                hint={
+                  !event.ministry && event.department
+                    ? `Recorded before ministries were a list as "${event.department}".`
+                    : 'Empty for a national event the events team runs for everyone.'
+                }
+                {...form.register('ministry')}
+              >
+                <option value="">National — no single ministry</option>
+                {(ministries ?? []).map((ministry) => (
+                  <option key={ministry.id} value={ministry.id}>
+                    {ministry.name}
+                  </option>
+                ))}
+              </SelectField>
               <div className="sm:col-span-2">
                 <TextAreaField
                   label="Description"

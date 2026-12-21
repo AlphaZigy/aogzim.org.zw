@@ -32,6 +32,7 @@ import {
   Skeleton,
   TextField,
 } from '../../components/ui'
+import { RegionScope } from '../../components/RegionScope'
 import StatusPills from '../../components/StatusPills'
 
 const PAGE = 25
@@ -96,6 +97,7 @@ export default function Registrations() {
         Registrations for
       </PageTitle>
 
+      <RegionScope eventId={eventId} what="Registrations" />
       {problem ? <Notice tone="error">{problem}</Notice> : null}
 
       <Card>

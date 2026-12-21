@@ -40,7 +40,11 @@ export default function SignIn() {
   // Where they were headed before being sent here, so a bookmarked event
   // editor still opens on that event once they are through.
   const location = useLocation()
-  const from = (location.state as { from?: string } | null)?.from
+  const state = location.state as { from?: string; joined?: string } | null
+  const from = state?.from
+  // Arriving from accepting an invitation: their address is filled in and
+  // they are told the account is ready, so the first sign-in is not a guess.
+  const joined = state?.joined ?? ''
   const destination = from && from.startsWith('/manage') ? from : '/manage'
 
   return (
@@ -68,6 +72,7 @@ export default function SignIn() {
               }}
               destination={destination}
               initialProblem={handover}
+              joined={joined}
             />
           )}
         </Card>
@@ -90,11 +95,14 @@ function FirstStep({
   onChallenge,
   destination,
   initialProblem = '',
+  joined = '',
 }: {
   onChallenge: (challenge: Challenge) => void
   destination: string
   /** Why step two sent them back, when it did. */
   initialProblem?: string
+  /** The address of an account that has just been set up from an invitation. */
+  joined?: string
 }) {
   const { signIn } = useAuth()
   const navigate = useNavigate()
@@ -102,7 +110,7 @@ function FirstStep({
 
   const form = useForm({
     resolver: zodResolver(credentials),
-    defaultValues: { email: '', password: '' },
+    defaultValues: { email: joined, password: '' },
   })
 
   const submit = form.handleSubmit(async ({ email, password }) => {
@@ -122,6 +130,12 @@ function FirstStep({
       <PageTitle subtitle="Organisers and administrators sign in here.">Organiser sign-in</PageTitle>
 
       {problem ? <Notice tone="error">{problem}</Notice> : null}
+      {joined && !problem ? (
+        <Notice tone="good">
+          Your account is ready. Sign in with the password you just chose — a
+          code will then be emailed to you.
+        </Notice>
+      ) : null}
 
       <TextField
         label="Church email"

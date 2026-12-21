@@ -45,6 +45,8 @@ class PersonSerializer(serializers.ModelSerializer):
     events = serializers.SerializerMethodField()
     permission_count = serializers.SerializerMethodField()
     last_seen = serializers.DateTimeField(source="last_login", read_only=True)
+    region_name = serializers.CharField(source="region.name", read_only=True, default="")
+    ministry_name = serializers.CharField(source="ministry.name", read_only=True, default="")
 
     class Meta:
         model = User
@@ -62,6 +64,10 @@ class PersonSerializer(serializers.ModelSerializer):
             "roles",
             "events",
             "permission_count",
+            "region",
+            "region_name",
+            "ministry",
+            "ministry_name",
         ]
         read_only_fields = ["id", "date_joined", "last_seen", "is_superuser"]
 
@@ -73,8 +79,12 @@ class PersonSerializer(serializers.ModelSerializer):
 
     def get_events(self, user):
         return [
-            {"id": assignment.event_id, "name": assignment.event.name}
-            for assignment in user.event_assignments.select_related("event")
+            {
+                "id": assignment.event_id,
+                "name": assignment.event.name,
+                "role": assignment.role.name if assignment.role else "",
+            }
+            for assignment in user.event_assignments.select_related("event", "role")
         ]
 
     def get_permission_count(self, user):
@@ -113,7 +123,18 @@ class RoleDetailSerializer(serializers.ModelSerializer):
 
     class Meta:
         model = Role
-        fields = ["slug", "name", "description", "all_events", "is_system", "permissions", "people"]
+        fields = [
+            "id",
+            "slug",
+            "name",
+            "description",
+            "kind",
+            "region_scoped",
+            "all_events",
+            "is_system",
+            "permissions",
+            "people",
+        ]
 
     def get_permissions(self, role):
         return sorted(permission.code for permission in role.permissions.all())
@@ -137,7 +158,9 @@ class PeopleList(APIView):
 
     def get(self, request):
         people = (
-            User.objects.prefetch_related("user_roles__role", "event_assignments__event")
+            User.objects.select_related("region", "ministry").prefetch_related(
+                "user_roles__role", "event_assignments__event", "event_assignments__role"
+            )
             .annotate(role_count=Count("user_roles"))
             .order_by("full_name", "email")
         )
@@ -217,8 +240,22 @@ class PersonDetail(APIView):
                     setattr(person, field, value)
                     changed.append(f"{field} -> {value}")
 
+        # Region and ministry, by id; null clears. A Ministry Organiser's
+        # region is what confines them, so a change here is a change of access
+        # and is audited like one.
+        from org.models import Ministry, Region
+
+        for field, model in (("region", Region), ("ministry", Ministry)):
+            if field in request.data:
+                wanted = request.data[field]
+                value = get_object_or_404(model, pk=wanted) if wanted else None
+                if getattr(person, field) != value:
+                    setattr(person, field, value)
+                    changed.append(f"{field} -> {value.name if value else 'none'}")
+
         if changed:
             person.save()
+            forget(person)
             record(
                 "users.update",
                 f"{request.user.get_full_name()} edited {person.full_name}: "

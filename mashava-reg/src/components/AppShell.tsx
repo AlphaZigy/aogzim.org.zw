@@ -26,7 +26,7 @@ import {
 } from 'lucide-react'
 import type { ComponentType, ReactNode } from 'react'
 
-import { useAuth } from '../lib/auth'
+import { useAuth, type User } from '../lib/auth'
 import { BrandLink } from './Brand'
 import { OfflineBanner } from './pwa'
 
@@ -91,9 +91,7 @@ export default function AppShell() {
             style={{ transition: 'background-color 120ms ease' }}
           >
             <span className="block text-sm font-semibold">{user?.full_name}</span>
-            <span className="block text-[0.8125rem] text-muted">
-              {user?.roles.map((role) => role.name).join(', ') || 'No role'}
-            </span>
+            <span className="block text-[0.8125rem] text-muted">{describe(user)}</span>
           </NavLink>
           <button type="button" onClick={signOut} className="btn btn-quiet mt-2">
             <LogOut size={16} aria-hidden />
@@ -158,6 +156,22 @@ export default function AppShell() {
       </nav>
     </div>
   )
+}
+
+/**
+ * Who this person is in the system, in a line: their system roles, else what
+ * they do on their events — and their region when that is what limits them,
+ * so a ministry organiser can see at a glance why the lists are shorter.
+ */
+function describe(user: User | null) {
+  if (!user) return ''
+  const system = user.roles.map((role) => role.name)
+  const onEvents = [...new Set(user.event_roles.map((entry) => entry.role_name))]
+  const names = system.length ? system : onEvents
+  const scoped = user.event_roles.some((entry) => entry.region_scoped)
+  const region = scoped && user.region ? ` · ${user.region.name}` : ''
+  if (names.length) return names.join(', ') + region
+  return user.is_superuser ? 'Superuser' : 'No role'
 }
 
 /** Wraps a screen that needs a permission the user may not hold. */

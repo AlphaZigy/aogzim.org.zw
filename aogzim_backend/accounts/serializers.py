@@ -54,8 +54,11 @@ class UserSerializer(serializers.ModelSerializer):
     """
 
     roles = serializers.SerializerMethodField()
+    event_roles = serializers.SerializerMethodField()
     permissions = serializers.SerializerMethodField()
     all_events = serializers.SerializerMethodField()
+    region = serializers.SerializerMethodField()
+    ministry = serializers.SerializerMethodField()
 
     class Meta:
         model = User
@@ -67,8 +70,11 @@ class UserSerializer(serializers.ModelSerializer):
             "is_staff",
             "is_superuser",
             "roles",
+            "event_roles",
             "all_events",
             "permissions",
+            "region",
+            "ministry",
         ]
         read_only_fields = fields
 
@@ -76,6 +82,27 @@ class UserSerializer(serializers.ModelSerializer):
         return RoleSerializer(
             [user_role.role for user_role in user.user_roles.select_related("role")], many=True
         ).data
+
+    def get_event_roles(self, user):
+        """What they do on each event's team — the interface labels by it."""
+        return [
+            {
+                "event": assignment.event_id,
+                "event_name": assignment.event.name,
+                "role": assignment.role.slug,
+                "role_name": assignment.role.name,
+                "region_scoped": assignment.role.region_scoped,
+            }
+            for assignment in user.event_assignments.select_related("event", "role").filter(
+                role__isnull=False
+            )
+        ]
+
+    def get_region(self, user):
+        return {"id": user.region_id, "name": user.region.name} if user.region else None
+
+    def get_ministry(self, user):
+        return {"id": user.ministry_id, "name": user.ministry.name} if user.ministry else None
 
     def get_permissions(self, user):
         return sorted(code for code, allowed in permission_map(user).items() if allowed)

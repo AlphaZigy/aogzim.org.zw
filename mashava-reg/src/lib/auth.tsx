@@ -34,8 +34,21 @@ export type User = {
   is_staff: boolean
   is_superuser: boolean
   roles: Role[]
+  /** What they do on each event's team, where that is set per event. */
+  event_roles: EventRoleHeld[]
   all_events: boolean
   permissions: string[]
+  region: { id: number; name: string } | null
+  ministry: { id: number; name: string } | null
+}
+
+export type EventRoleHeld = {
+  event: number
+  event_name: string
+  role: string
+  role_name: string
+  /** Confined to their own region on this event — a Ministry Organiser. */
+  region_scoped: boolean
 }
 
 export type SignedIn = {

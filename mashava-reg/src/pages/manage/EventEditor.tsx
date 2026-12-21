@@ -93,7 +93,7 @@ export default function EventEditor() {
     },
     {
       value: 'organisers' as const,
-      label: 'Organisers',
+      label: 'Team',
       icon: Users,
       show: true,
     },

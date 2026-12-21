@@ -28,6 +28,7 @@ import {
   type Point,
 } from '../../components/charts'
 import { EmptyState, Notice, PageTitle, SelectField, Skeleton } from '../../components/ui'
+import { RegionScope } from '../../components/RegionScope'
 
 type Statistics = {
   event: { name: string; currency: string; payment_required: boolean }
@@ -124,6 +125,7 @@ export default function Analytics() {
     return (
       <div className="space-y-5">
         <PageTitle dynamic={event?.name}>Dashboard for</PageTitle>
+        <RegionScope eventId={eventId} what="Figures" />
         <EmptyState icon={BarChart3} title="Nothing to report yet">
           The numbers appear as people register. Everything on this page is
           drawn from real registrations — there is no sample data.
@@ -161,6 +163,8 @@ export default function Analytics() {
           </SelectField>
         </div>
       </div>
+
+      <RegionScope eventId={eventId} what="Figures" />
 
       {/* --- the headline numbers ------------------------------------- */}
       <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">

@@ -269,6 +269,14 @@ class TeamEndpointTests(EventRoleCase):
         self.assertEqual(response.status_code, 400)
         self.assertIn("reports.financial", response.data["detail"])
 
+    def test_only_grantable_roles_are_offered(self):
+        url = reverse("events:team-roles", kwargs={"event_id": self.nyc.pk})
+        slugs = {row["slug"] for row in self.client.get(url).data}
+        self.assertIn("registration-officer", slugs)
+        self.assertIn("ministry-organiser", slugs)
+        self.assertNotIn("event-treasurer", slugs)  # needs reports.financial
+        self.assertNotIn("finance-officer", slugs)  # a system role
+
     def test_a_region_limited_role_needs_a_region(self):
         newcomer = self.person("new@example.com")
         role = Role.objects.get(slug="ministry-organiser")

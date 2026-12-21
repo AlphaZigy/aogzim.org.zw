@@ -87,6 +87,9 @@ export type EventSummary = {
   currency: string
   capacity: number | null
   registration_count: number
+  /** The ministry that owns the event; null for a national event. */
+  ministry: number | null
+  ministry_name: string
 }
 
 export type EventDetail = EventSummary & {
@@ -125,6 +128,7 @@ export type PublicEvent = {
   ends_on: string | null
   banner_image: string | null
   department: string
+  ministry_name: string
   payment_required: boolean
   currency: string
   open_for_registration: boolean

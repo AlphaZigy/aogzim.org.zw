@@ -819,6 +819,39 @@ class EventOrganisers(EventScopedView):
         return Response(status=status.HTTP_204_NO_CONTENT)
 
 
+class TeamRoles(EventScopedView):
+    """
+    The event roles the caller may give on this event.
+
+    Only the ones they could actually grant — so the Team tab never offers a
+    choice the server would then refuse. The rule itself is
+    `access.cannot_grant`, the same one the assignment checks.
+    """
+
+    permission_classes = [EventPermission]
+    required_permission = "events.update"
+
+    def get(self, request, event_id):
+        from accounts.access import cannot_grant
+        from accounts.models import Role
+
+        event = self.get_event()
+        roles = Role.objects.filter(kind=Role.EVENT).prefetch_related("permissions")
+        return Response(
+            [
+                {
+                    "id": role.pk,
+                    "slug": role.slug,
+                    "name": role.name,
+                    "description": role.description,
+                    "region_scoped": role.region_scoped,
+                }
+                for role in roles
+                if cannot_grant(request.user, role, event) is None
+            ]
+        )
+
+
 class MyPermissions(EventScopedView):
     """
     What the signed-in user may do on this one event.

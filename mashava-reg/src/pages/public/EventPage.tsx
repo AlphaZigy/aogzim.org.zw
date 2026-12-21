@@ -51,7 +51,7 @@ export default function EventPage() {
       ) : null}
 
       <div className="flex flex-wrap items-start justify-between gap-3">
-        <PageTitle subtitle={event.department || undefined}>{event.name}</PageTitle>
+        <PageTitle subtitle={event.ministry_name || event.department || undefined}>{event.name}</PageTitle>
         {event.open_for_registration ? (
           <Pill tone="good">Registration open</Pill>
         ) : (

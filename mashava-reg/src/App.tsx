@@ -5,7 +5,8 @@
  *
  *   /               what is on — the events themselves, no account
  *   /events…        one event, and registering for it
- *   /manage…        organiser, signed in, permission-gated
+ *   /join/:token    a staff member accepting their invitation
+ *   /manage…        staff, signed in, permission-gated
  *
  * `RequireAuth` stands in front of `/manage` only. Section 4.1 says members
  * need no organiser account, so putting the whole application behind sign-in
@@ -54,6 +55,9 @@ const RegistrationsPicker = lazy(() =>
 const Payments = lazy(() => import('./pages/manage/Payments'))
 const Analytics = lazy(() => import('./pages/manage/Analytics'))
 const People = lazy(() => import('./pages/manage/People'))
+const Ministries = lazy(() => import('./pages/manage/Ministries'))
+// Opened once per staff member, ever: not worth a byte of the members' bundle.
+const Join = lazy(() => import('./pages/Join'))
 const Profile = lazy(() => import('./pages/manage/Profile'))
 const PaymentsPicker = lazy(() =>
   import('./pages/manage/Payments').then((module) => ({ default: module.PaymentsPicker })),
@@ -79,6 +83,8 @@ export default function App() {
             <Route path="/events/:slug/register" element={<RegisterPage />} />
             <Route path="/status" element={<StatusCheck />} />
             <Route path="/pay/return" element={<PaymentReturn />} />
+
+            <Route path="/join/:token" element={<Join />} />
 
             <Route
               path="/sign-in"
@@ -168,6 +174,14 @@ export default function App() {
                 element={
                   <Guarded permission="users.view">
                     <People />
+                  </Guarded>
+                }
+              />
+              <Route
+                path="ministries"
+                element={
+                  <Guarded permission="org.manage">
+                    <Ministries />
                   </Guarded>
                 }
               />

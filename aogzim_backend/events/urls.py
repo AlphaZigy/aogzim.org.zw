@@ -33,6 +33,7 @@ urlpatterns = [
     path("<int:event_id>/audit/", views.EventAuditLog.as_view(), name="audit"),
     path("<int:event_id>/statistics/", views.EventStatistics.as_view(), name="statistics"),
     path("<int:event_id>/organisers/", views.EventOrganisers.as_view(), name="organisers"),
+    path("<int:event_id>/team-roles/", views.TeamRoles.as_view(), name="team-roles"),
     path(
         "<int:event_id>/registrations/",
         registration_views.EventRegistrations.as_view(),
