@@ -68,6 +68,10 @@ const CheckInPicker = lazy(() =>
   import('./pages/manage/CheckIn').then((module) => ({ default: module.CheckInPicker })),
 )
 const Attendance = lazy(() => import('./pages/manage/Attendance'))
+const Books = lazy(() => import('./pages/manage/books/Books'))
+const BooksPicker = lazy(() =>
+  import('./pages/manage/books/Books').then((module) => ({ default: module.BooksPicker })),
+)
 const Badges = lazy(() => import('./pages/manage/Badges'))
 
 export default function App() {
@@ -181,6 +185,22 @@ export default function App() {
                 element={
                   <Guarded permission="registrations.view">
                     <Badges />
+                  </Guarded>
+                }
+              />
+              <Route
+                path="events/:id/books"
+                element={
+                  <Guarded permission="finance.view">
+                    <Books />
+                  </Guarded>
+                }
+              />
+              <Route
+                path="books"
+                element={
+                  <Guarded permission="finance.view">
+                    <BooksPicker />
                   </Guarded>
                 }
               />

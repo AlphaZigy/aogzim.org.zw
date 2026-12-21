@@ -69,6 +69,7 @@ INSTALLED_APPS = [
     "registrations",
     "payments",
     "checkin",
+    "finance",
     "audit",
 ]
 
@@ -346,6 +347,22 @@ PORTAL_URL = env("PORTAL_URL", default="https://events.aogzim.org.zw").rstrip("/
 # only checks email on Sundays; much longer and a forgotten link in an old
 # inbox becomes a way into the system.
 INVITATION_DAYS = env.int("INVITATION_DAYS", default=7)
+
+# The tenders an event's money is counted in — what goes into the collection
+# bag and what suppliers are paid in. Totals are kept per tender and never
+# converted. Add one here (code:Label, comma separated) and it appears on
+# every form.
+FINANCE_TENDERS = [
+    tuple(pair.split(":", 1))
+    for pair in env.list(
+        "FINANCE_TENDERS",
+        default=["USD:US dollars", "ZAR:Rand", "ZWG:ZiG cash", "RTGS:RTGS / bank ZiG"],
+    )
+]
+
+# Church money is counted by two. With this on, whoever records a collection
+# cannot verify it and whoever proposes a budget line cannot approve it.
+FINANCE_TWO_PERSON = env.bool("FINANCE_TWO_PERSON", default=True)
 
 # Leave the credentials empty and online payment simply reports that it is not
 # set up; registration, cash and everything else carry on working.

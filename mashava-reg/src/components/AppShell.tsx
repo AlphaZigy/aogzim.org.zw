@@ -16,6 +16,7 @@
 import { NavLink, Outlet } from 'react-router-dom'
 import {
   BarChart3,
+  BookOpen,
   CalendarDays,
   ClipboardList,
   LogOut,
@@ -51,22 +52,30 @@ const ITEMS: Item[] = [
     permission: 'registrations.view',
   },
   { to: '/manage/check-in', label: 'Check-in', short: 'Gate', icon: ScanLine, permission: 'checkin.scan' },
-  { to: '/manage/payments', label: 'Payments', short: 'Money', icon: Wallet, permission: 'payments.view' },
+  { to: '/manage/payments', label: 'Payments', short: 'Fees', icon: Wallet, permission: 'payments.view' },
+  { to: '/manage/books', label: 'Books', short: 'Books', icon: BookOpen, permission: 'finance.view' },
   { to: '/manage/people', label: 'People', short: 'People', icon: Users, permission: 'users.view' },
 ]
 
 // More than five tabs on a phone and each is too narrow to hit reliably.
 const MAX_TABS = 5
 
+// The sections that make way, in order, when there are too many: the ones
+// reached for at a desk rather than on the move. The header carries them.
+const MAKE_WAY = ['/manage/people', '/manage/books']
+
 export default function AppShell() {
   const { user, can, signOut } = useAuth()
   const visible = ITEMS.filter((item) => can(item.permission))
-  // People is the one an administrator reaches for at a desk, not at a gate,
-  // so it is the tab that makes way; the header carries it instead.
-  const peopleInHeader = visible.length > MAX_TABS && visible.some((i) => i.to === '/manage/people')
-  const tabs = peopleInHeader
-    ? visible.filter((item) => item.to !== '/manage/people')
-    : visible
+  const inHeader: Item[] = []
+  let tabs = visible
+  for (const path of MAKE_WAY) {
+    if (tabs.length <= MAX_TABS) break
+    const item = tabs.find((candidate) => candidate.to === path)
+    if (!item) continue
+    inHeader.push(item)
+    tabs = tabs.filter((candidate) => candidate !== item)
+  }
 
   return (
     <div className="min-h-[100svh] lg:flex">
@@ -120,15 +129,16 @@ export default function AppShell() {
         <header className="flex items-center justify-between gap-3 border-b border-line px-4 py-3 lg:hidden print:hidden">
           <BrandLink size="sm" descriptor="Mashava Ultra" lead="system" to="/manage" />
           <div className="flex items-center gap-1">
-            {peopleInHeader ? (
+            {inHeader.map((item) => (
               <NavLink
-                to="/manage/people"
+                key={item.to}
+                to={item.to}
                 className={({ isActive }) => `btn btn-quiet ${isActive ? 'nav-link-active' : ''}`}
-                aria-label="People"
+                aria-label={item.label}
               >
-                <Users size={18} aria-hidden />
+                <item.icon size={18} aria-hidden />
               </NavLink>
-            ) : null}
+            ))}
             {/* Profile gets no tab of its own: six tabs on a phone leaves each
                 too narrow to hit reliably. It lives here, which is where a
                 person looks for themselves anyway. */}

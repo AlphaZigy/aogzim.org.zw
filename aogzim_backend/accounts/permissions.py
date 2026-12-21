@@ -45,6 +45,14 @@ CATALOGUE = [
     ("reports.view", "View reports and statistics", FINANCE, True),
     ("reports.financial", "View financial reports and revenue", FINANCE, True),
     ("reports.export", "Export reports", FINANCE, True),
+    # The event's own books: service collections, donations, the budget and
+    # what has been paid against it. Recording, approving and paying are
+    # separate so one person cannot both ask for money and release it.
+    ("finance.view", "See an event's collections, donations and budget", FINANCE, True),
+    ("finance.record", "Record collections and donations", FINANCE, True),
+    ("finance.budget", "Plan budget lines", FINANCE, True),
+    ("finance.approve", "Approve budget lines and verify collections", FINANCE, True),
+    ("finance.pay", "Record payments to suppliers", FINANCE, True),
     # --- administration and configuration ----------------------------------
     ("users.view", "View users", ADMIN, False),
     ("users.create", "Create users", ADMIN, False),
@@ -65,6 +73,9 @@ EVENT_SCOPED = {code for code, _label, _group, scoped in CATALOGUE if scoped}
 
 # Read-only view of one event: the floor every event role stands on.
 _SEE_EVENT = ["events.view", "registrations.view"]
+
+# Everything about an event's books, for the treasurers.
+_BOOKS = ["finance.view", "finance.record", "finance.budget", "finance.approve", "finance.pay"]
 
 # The standard roles, so a new installation is usable before anyone has
 # configured anything. Slugs are kept from the first release so existing grants
@@ -106,6 +117,7 @@ DEFAULT_ROLES = [
             "fields.view", "fields.manage",
             "reports.view", "reports.export",
             "checkin.scan", "checkin.view",
+            "finance.view", "finance.record", "finance.budget",
             "users.view", "users.create",
         ],
     },
@@ -122,6 +134,7 @@ DEFAULT_ROLES = [
             *_SEE_EVENT,
             "payments.view", "payments.verify", "payments.refund",
             "reports.view", "reports.financial", "reports.export",
+            *_BOOKS,
         ],
     },
     # --- event roles -------------------------------------------------------
@@ -143,6 +156,7 @@ DEFAULT_ROLES = [
             "fields.view", "fields.manage",
             "reports.view", "reports.export",
             "checkin.scan", "checkin.view",
+            "finance.view", "finance.record", "finance.budget",
         ],
     },
     {
@@ -193,6 +207,7 @@ DEFAULT_ROLES = [
             *_SEE_EVENT,
             "payments.view", "payments.record_cash", "payments.verify",
             "reports.view", "reports.financial", "reports.export",
+            *_BOOKS,
         ],
     },
     {

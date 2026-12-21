@@ -36,6 +36,8 @@ urlpatterns = [
     path("<int:event_id>/team-roles/", views.TeamRoles.as_view(), name="team-roles"),
     # The gate, attendance and badges live in their own app.
     path("<int:event_id>/", include("checkin.urls")),
+    # The event's books: collections, donations, budget and payouts.
+    path("<int:event_id>/", include("finance.urls")),
     path(
         "<int:event_id>/registrations/",
         registration_views.EventRegistrations.as_view(),

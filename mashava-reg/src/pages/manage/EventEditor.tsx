@@ -15,6 +15,7 @@ import { useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import {
   BarChart3,
+  BookOpen,
   CalendarDays,
   ChevronLeft,
   ClipboardList,
@@ -125,6 +126,12 @@ export default function EventEditor() {
             <Link to={`/manage/events/${event.id}/registrations`} className="btn btn-secondary">
               <ClipboardList size={16} aria-hidden />
               {event.registration_count} registered
+            </Link>
+          ) : null}
+          {can('finance.view') ? (
+            <Link to={`/manage/events/${event.id}/books`} className="btn btn-secondary">
+              <BookOpen size={16} aria-hidden />
+              Books
             </Link>
           ) : null}
           {can('checkin.scan') ? (
