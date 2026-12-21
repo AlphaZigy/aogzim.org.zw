@@ -13,21 +13,90 @@ The API is on its own subdomain, so it is the **whole host** — endpoints are
 `https://api.aogzim.org.zw/hymnal/…`, not `/api/hymnal/…`. That is what
 `URL_PREFIX=` (empty) in the production `.env` sets.
 
+Two things go online, and only two:
+
+| From this repo | To | What it is |
+| --- | --- | --- |
+| `aogzim_backend/` | `api.aogzim.org.zw` → `/home/aogzimorg/api` | The Django API (Python app) |
+| `mashava-reg/dist/` (after a build) | `events.aogzim.org.zw` → `/home/aogzimorg/events` | The events portal (static files) |
+
+The church website (`aogzim.co.zw/`) and the hymns app (`aog_hymns/`) are
+deployed separately and are not covered here, apart from section 4 and 6.
+
+---
+
+## Every later update — the short version
+
+Most deploys are this, and nothing more. The long sections below are for a
+first install or for when something goes wrong.
+
+1. **Back up the database first**, on the server:
+
+   ```bash
+   sqlite3 /home/aogzimorg/api/db.sqlite3 ".backup /home/aogzimorg/backups/api-before-$(date +%F).sqlite3"
+   ```
+
+2. **Upload the API code** — the folders and files listed in section 1,
+   overwriting what is there. Never the things on the "do not upload" list.
+
+3. **On the server:**
+
+   ```bash
+   source /home/aogzimorg/virtualenv/api/3.12/bin/activate
+   cd /home/aogzimorg/api
+   pip install -r requirements.txt
+   python manage.py migrate
+   python manage.py collectstatic --noinput
+   python manage.py seed_rbac
+   python manage.py check --deploy
+   mkdir -p tmp && touch tmp/restart.txt
+   ```
+
+   `seed_rbac` is not optional: a release that adds a permission or a role
+   (this one adds Logistics and Secretary / Programme) does nothing for anyone
+   until it has run. It is safe to run every time.
+
+4. **Build and upload the portal** — section 6b: `npm run build` in
+   `mashava-reg/`, then the contents of `dist/` to `/home/aogzimorg/events`,
+   replacing the old files. Keep the `.htaccess` that is already there.
+
+5. **Check** — section 7, then sign in to the portal and open one event.
+
+If a new setting appears in `.env.production.example`, copy it into the
+server's `.env` before step 3. Settings left out fall back to their defaults.
+
 ---
 
 ## 1. Replace the starter project
 
 `django-admin startproject config .` created its own `config/` and `manage.py`.
-Those are placeholders — **this project's files replace them**. Upload the
-contents of `aogzim_backend/` to `/home/aogzimorg/api`, overwriting:
+Those are placeholders — **this project's files replace them**. Upload these
+from `aogzim_backend/` to `/home/aogzimorg/api`, overwriting what is there:
 
 ```
-config/          manage.py           passenger_wsgi.py
-common/          requirements.txt    hymnal/  events/
+accounts/   audit/      checkin/    common/     config/
+events/     finance/    hymnal/     logistics/  messaging/
+org/        payments/   programme/  registrations/
+
+manage.py   passenger_wsgi.py   requirements.txt   .env.production.example
 ```
 
-Do **not** upload: `.venv*/`, `db.sqlite3`, `.env`, `staticfiles/`,
-`__pycache__/`. The `.gitignore` already lists them.
+Every folder is a Django app the settings load; leave one out and the server
+will not start. When a release adds an app folder, it is added to this list.
+
+Do **not** upload:
+
+| Leave behind | Why |
+| --- | --- |
+| `.env` | The server has its own, with the live passwords. Yours would replace them. |
+| `db.sqlite3` | Your local test database. Uploading it **overwrites the live data**. |
+| `.venv/`, `.venv-dj6/` | Windows virtualenvs; the server has its own at `~/virtualenv/api/3.12`. |
+| `media/` | Local test uploads. The live one holds real event banners. |
+| `staticfiles/` | Rebuilt on the server by `collectstatic`. |
+| `logs/`, `__pycache__/`, `tmp/` | Local by-products. |
+| `*.zip` | Old local archives, not part of the app. |
+
+The `.gitignore` already keeps all of these out of the repository.
 
 ## 2. Install
 
@@ -83,11 +152,24 @@ ready for it: PyMySQL is installed, and `config/settings.py` applies utf8mb4
 and strict mode the moment a `mysql://` URL appears in `.env`. The right time
 to switch is when registration goes live and the volumes are real.
 
-### Read this before you upload: the database is rebuilt, not migrated
+### Once only: moving off the old hymns-only database
 
-This release changes the user model — sign-in is by email, and there is no
-username field any more — and replaces the `events` tables outright. Neither
-change can be applied on top of the existing `db.sqlite3`: `migrate` will
+**Skip this section if the events portal is already running on the server.**
+It applies only to the first deploy onto the database the site had before the
+registration module — the one holding only hymn corrections, tester sign-ups
+and WhatsApp records. To tell which you have:
+
+```bash
+python manage.py showmigrations accounts | head -3
+```
+
+If that lists migrations with `[X]`, the new schema is already there: skip to
+section 5 and use plain `migrate`. If it errors with `no such table`, or the
+`accounts` app has no migrations applied, follow this section.
+
+That release changed the user model — sign-in is by email, and there is no
+username field any more — and replaced the `events` tables outright. Neither
+change can be applied on top of the old `db.sqlite3`: `migrate` will
 either refuse, or appear to succeed while the old tables are still underneath.
 
 So the live data is **carried across** instead. Nothing is lost — every tester
@@ -151,13 +233,29 @@ Already done if you followed the carry-over above. On a fresh box:
 python manage.py migrate
 python manage.py collectstatic --noinput      # the admin's own CSS
 python manage.py import_hymns                 # expect 170 songs, 786 verses
-python manage.py seed_rbac --grant-superusers # the permissions and the five roles
+python manage.py seed_rbac --grant-superusers # the permissions and the standard roles
 python manage.py createsuperuser              # asks for an email, not a username
 ```
 
-`seed_rbac` writes the permission catalogue and the five standard roles. It is
-idempotent, and it has to be re-run after any deploy that adds a permission —
-without it, a role silently holds one capability fewer than it should.
+`seed_rbac` writes the permission catalogue and the standard roles:
+
+| System-wide | Held per event |
+| --- | --- |
+| System Administrator | Event Coordinator |
+| National Events Team | Ministry Organiser (limited to their region) |
+| Overall Treasurer | Registration Desk |
+| | Event Treasurer |
+| | Logistics |
+| | Secretary / Programme |
+| | Gate / Check-in |
+| | Viewer |
+
+It is idempotent, and it has to be re-run after any deploy that adds a
+permission or a role — without it, a role silently holds one capability fewer
+than it should. It never takes a role away from a person. The standard roles
+have their permissions **reset** to the catalogue on every run, so a change
+made to one in the admin does not survive the next deploy — to adjust a role,
+copy it under a new name; roles created that way are left alone.
 
 Run `createsuperuser` **after** `seed_rbac` if you can, or re-run
 `seed_rbac --grant-superusers` afterwards: the portal refuses a sign-in from an
