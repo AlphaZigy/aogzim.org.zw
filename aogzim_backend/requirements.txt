@@ -10,6 +10,12 @@ Pillow==12.0.0
 # WhatsApp invitations and the inbound webhook's signature check.
 twilio==9.11.0
 
+# MySQL, in pure Python. mysqlclient is the usual choice but it is a C
+# extension, and cPanel shared hosting has neither a compiler nor the MySQL
+# headers to build it against. `config/__init__.py` registers this under the
+# name Django looks for.
+PyMySQL==1.1.1
+
 # Not used by Passenger, which supplies its own server. Kept so the project
 # can also be run anywhere that expects a WSGI server of its own.
 gunicorn==23.0.0

@@ -3,13 +3,43 @@
 Django API behind the aogzim.org.zw website. It serves three things the static
 site could not do on its own:
 
-| Area          | What it holds                                                       |
-| ------------- | ------------------------------------------------------------------- |
-| **Hymnal**    | Tester sign-ups for the Play Store closed test, and hymn corrections |
-| **Events**    | Events, self-registration, and status lookup by phone                |
-| **Admin**     | Where all of it is reviewed, exported and managed                    |
+| Area         | What it holds                                                        |
+| ------------ | -------------------------------------------------------------------- |
+| **Hymnal**   | Tester sign-ups for the Play Store closed test, and hymn corrections  |
+| **Events**   | Mashava Ultra-REG: events, registrations, payments, roles and 2FA     |
+| **Admin**    | Where all of it is reviewed, exported and managed                     |
 
-The React site lives in `../aogzim.co.zw` and calls this at `/api`.
+Two front ends call it:
+
+| | Lives in | Talks to |
+| --- | --- | --- |
+| The church website | `../aogzim.co.zw` | `/api` |
+| Mashava Ultra-REG, the organiser portal | `../mashava-reg` | `/api` |
+
+### The apps, and why there are several
+
+The event registration module follows the specification's own grouping of
+tables (section 12.2), so each app is one of its groups:
+
+| App | Holds |
+| --- | --- |
+| `accounts` | users, roles, permissions, sign-in challenges, access tokens |
+| `org` | regions and assemblies — the lists every report groups by |
+| `events` | events, categories, pricing periods, prices, form fields, staff assignments |
+| `registrations` | contacts, attendees, registrations and their field answers |
+| `payments` | payments, the line items linking them to registrations, gateway messages |
+| `audit` | who did what, when |
+| `hymnal`, `messaging`, `common` | the earlier hymnal work, WhatsApp, and shared helpers |
+
+The dependency runs one way: `events` knows about `accounts`, never the
+reverse.
+
+### The distinction the whole thing turns on
+
+A phone number does **not** identify an attendee. A parent registering three
+children is one contact, three attendees, three registrations and one payment.
+An earlier version of the `events` app made `(event, phone)` unique and could
+not represent that; it was replaced rather than extended.
 
 ## The hymnal app stays offline
 
@@ -68,6 +98,7 @@ development as in production and needs no CORS setup.
 | ------------------------------------------ | ------------------------------------------------------------ |
 | `manage.py import_hymns [--dry-run]`        | Mirrors the app's built `hymnal.db`. Safe to re-run; reports adds/changes/removals. |
 | `manage.py export_corrections [--out FILE]` | Prints approved corrections as text to paste into `HymnsData.ts`. |
+| `manage.py seed_rbac [--prune] [--grant-superusers]` | Writes the permission catalogue and the five standard roles. Idempotent; re-run after any deploy that adds a permission. |
 | `manage.py test`                            | The full suite.                                              |
 | `manage.py mailtest you@example.com`        | Sends one real message and reports what the mail server did. |
 | `manage.py whatsapptest +263771234567`      | Sends one WhatsApp message and follows it to its final status. |
@@ -219,14 +250,154 @@ final, and translates the error code into what to do about it.
 | GET    | `/api/hymnal/hymns/`             | Hymn index (`?collection=`)      |
 | GET    | `/api/hymnal/hymns/<coll>/<no>/` | One hymn with its verses         |
 | POST   | `/api/hymnal/corrections/`       | One proposed verse correction    |
-| GET    | `/api/events/`                   | Events the public may see        |
-| GET    | `/api/events/<slug>/`            | Event detail and its form fields |
-| POST   | `/api/events/<slug>/register/`   | Self-registration                |
-| POST   | `/api/events/status/`            | Look up a registration by phone  |
+| POST   | `/api/auth/login/`               | Step one: email and password     |
+| POST   | `/api/auth/resend-code/`         | A fresh 2FA code                 |
+| POST   | `/api/auth/verify-2fa/`          | Step two: the emailed code       |
+| GET    | `/api/auth/me/`                  | The signed-in user and their permissions |
+| POST   | `/api/auth/logout/`              | Revokes the token used           |
+| POST   | `/api/auth/logout-everywhere/`   | Revokes every token for the user |
+| GET    | `/api/events/public/`            | Active events, unauthenticated   |
+| GET    | `/api/events/public/<slug>/`     | One event, its categories and today's prices |
+| GET/POST | `/api/events/`                 | The organiser's events / create one |
+| GET/PATCH/DELETE | `/api/events/<id>/`    | Detail, edit, delete             |
+| POST   | `/api/events/<id>/state/`        | Active and registration-open switches |
+| GET/POST | `/api/events/<id>/categories/` | Categories                      |
+| GET/POST | `/api/events/<id>/pricing/`    | Pricing periods                  |
+| GET/PUT | `/api/events/<id>/prices/`      | The whole price grid, in one request |
+| GET/POST | `/api/events/<id>/fields/`     | The registration form's questions |
+| GET    | `/api/events/<id>/permissions/`  | What this user may do on this event |
+| GET    | `/api/events/<id>/audit/`        | The last hundred changes         |
+| POST   | `/api/events/public/<slug>/register/` | Member self-registration    |
+| POST   | `/api/registrations/status/`     | Public lookup by phone           |
+| GET/POST | `/api/events/<id>/registrations/` | The organiser's list / register at a desk |
+| POST   | `/api/registrations/<ref>/cancel/` | Cancel one                     |
+| GET    | `/api/org/regions/`              | Regions with their assemblies    |
+| POST   | `/api/payments/initiate/`        | Start an online payment          |
+| POST   | `/api/payments/status/`          | Check one — polls the gateway    |
+| POST   | `/api/payments/webhook/paynow/`  | Paynow's verified callback       |
+| GET/POST | `/api/events/<id>/payments/`   | The organiser's list / record cash |
+| POST   | `/api/payments/<ref>/refresh/`   | Ask the gateway again            |
+| POST   | `/api/payments/<ref>/refund/`    | Record a reversal                |
+| GET    | `/api/events/<id>/statistics/`   | Everything the dashboard draws   |
+| GET/POST/DELETE | `/api/events/<id>/organisers/` | Who staffs this event     |
+| GET/POST | `/api/auth/people/`            | Organiser accounts / create one   |
+| PATCH  | `/api/auth/people/<id>/`         | Edit somebody                    |
+| POST   | `/api/auth/people/<id>/access/`  | Disable or re-enable an account  |
+| PUT    | `/api/auth/people/<id>/roles/`   | Set the roles somebody holds     |
+| GET    | `/api/auth/roles/`               | The roles, and the permission catalogue |
 
-Every write endpoint is unauthenticated, so each carries a honeypot field, an
-IP rate limit (`submit`: 20/hour, `lookup`: 60/hour) and records the caller's
-IP and user agent for after-the-fact triage.
+The public endpoints are separated by a `public/` prefix rather than by
+serializer alone, so a route added to the organiser side later cannot become
+world-readable by accident. They carry a deliberately narrow serializer:
+capacity, internal contacts and pricing history are absent by construction.
+
+The price grid is read and written whole. Saving cell by cell would leave an
+event half-priced whenever a connection drops at a venue, and a half-priced
+event silently refuses registrations for the categories that did not save.
+
+The public hymnal write endpoints are unauthenticated, so each carries a
+honeypot field, an IP rate limit (`submit`: 20/hour, `lookup`: 60/hour) and
+records the caller's IP and user agent for after-the-fact triage. Sign-in has
+its own limit (`auth`: 12/hour) which, with the five-attempt cap on each
+challenge, is what keeps a six-digit code out of reach of guessing.
+
+### Registering
+
+One request carries one contact and any number of attendees, because that is
+the shape section 4.2 describes: a parent registering three children is one
+contact, three attendees, three registrations and one payment. It is written in
+a single transaction — two children registered and the third lost to a dropped
+connection is worse than an error, since nobody can tell which happened.
+
+`registrations/services.py` is the only place a registration is created, and
+both doors go through it: the public form and an organiser at a desk. They
+differ in who is recorded as the source and whether the registration window may
+be overridden, not in what a registration is.
+
+Three refusals are worth knowing, all 409 with a `code`:
+
+| `code` | Meaning |
+| --- | --- |
+| `duplicate` | Someone with this name and number is already registered. A **warning** (section 8.4) — the same payload with `acknowledge_duplicates` goes through. |
+| `capacity` | Fewer places left than attendees submitted. Checked before anything is written, and against the number actually being registered. |
+| `closed` | Registration is closed, or outside the window. |
+| `no_price` | A paid event with no price for that category today. It stops rather than charging nothing. |
+
+The administrator-defined questions are validated in `registrations/fields.py`
+against the event's own configuration — there is no serializer that could be
+written in advance for a field invented last week.
+
+### Payments
+
+Paynow — EcoCash, OneMoney, ZIPIT and cards. Spoken directly in
+`payments/paynow.py` rather than through an SDK: it is three form posts and a
+hash, and every byte on the wire is visible in one file.
+
+**The hash is the protocol.** Every message in both directions carries one: the
+concatenation of every other value, in order, plus the integration key,
+SHA-512, upper case. A callback whose hash does not verify is stored and
+ignored, never acted on.
+
+**Idempotency is a database constraint, not a check.** The key is the gateway's
+reference *and the status* — Paynow reports a transaction as Created, then
+Sent, then Paid, and keying on the reference alone would make the Paid that
+matters look like a duplicate of the Created that preceded it. Two callbacks
+arriving at once would both pass a "have we seen this?" query; only the unique
+index stops the second.
+
+**Nothing takes "paid" from a browser.** A payment settles from a verified
+callback, from a server-side poll, or from an organiser recording cash under
+their own name — and that organiser is in the audit log.
+
+Section 9.5's five situations each have a test in `payments/test_api.py`: the
+browser closes after paying, the callback arrives twice, it arrives late, it
+arrives out of order, the payment is reversed.
+
+**What the tests cannot prove** is that Paynow accepts what we send. Run
+`python manage.py paynowtest` on the server, then
+`paynowtest --initiate 1.00` and pay the link. Until that has settled, treat
+the integration as unproven.
+
+### Administration, and the Django admin
+
+The Django admin is still there, and it is still the way back in when the role
+configuration itself is broken. But it is no longer where the work happens:
+creating events, categories, pricing, questions, organisers and accounts all
+live in the portal, behind the permission catalogue.
+
+That matters because the alternative was giving a church administrator a
+superuser account so they could add an organiser — which is one mis-click from
+deleting a table, and gives them every permission in the system to do one job.
+
+Two rules in `accounts/admin_api.py` are worth knowing:
+
+* **Nobody changes their own roles.** The endpoint refuses it outright, so no
+  account can quietly widen its own access.
+* **Only a superuser grants a role covering every event.** That is the role
+  that skips per-event assignment entirely.
+
+### Reports, and the finance gate
+
+`GET /events/<id>/statistics/` returns everything the dashboard draws — counts,
+trend, regional breakdown, logistics from the custom-field answers — in one
+request. The financial block is **absent** from the response for a caller
+without `reports.financial`, not zeroed and not merely hidden by React.
+Section 16.1 asks what happens when an organiser may register but not see
+finances; `events/test_statistics.py` answers it.
+
+### Sign-in, and who may do what
+
+Organisers sign in in two steps: email and password, then a six-digit code
+emailed to the same address. Success issues a bearer token that expires in
+twelve hours and can be revoked.
+
+Authorisation is `Role Permission AND Event Assignment`. A Registration
+Officer assigned to NYC 2026 does not see National Assembly 2026; a role
+marked *covers every event* skips the assignment check. It is evaluated in
+`accounts/access.py` and enforced by the DRF permission classes in
+`accounts/api.py`, which refuse any view that forgets to declare what it
+needs. The permission list the portal receives is for deciding what to
+render — the server re-checks every request.
 
 Phone numbers are normalised to E.164 on the way in, so `0771234567`,
 `+263 77 123 4567` and `263771234567` are one number — a duplicate registration
@@ -242,8 +413,9 @@ Two settings carry the whole difference between here and there:
 
 | | local | api.aogzim.org.zw |
 | --- | --- | --- |
-| `URL_PREFIX` | `api/` — matches the path the Vite dev server proxies | empty — the app is the whole subdomain |
-| `CORS_ALLOWED_ORIGINS` | the Vite dev server | `https://www.aogzim.org.zw` |
+| `URL_PREFIX` | `api/` — matches the path the Vite dev servers proxy | empty — the app is the whole subdomain |
+| `CORS_ALLOWED_ORIGINS` | the two Vite dev servers | the website and `https://events.aogzim.org.zw` |
+| `DATABASE_URL` | unset — SQLite beside the project | unset — SQLite too, while the registration module is being built. MySQL is one line away when the volumes justify it. |
 
 So the endpoints are `http://localhost:8000/api/hymnal/hymns/` in development
 and `https://api.aogzim.org.zw/hymnal/hymns/` in production, and the website

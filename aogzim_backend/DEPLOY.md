@@ -61,16 +61,74 @@ The three that matter:
 ```ini
 ALLOWED_HOSTS=api.aogzim.org.zw
 URL_PREFIX=                                  # empty: the app is the whole subdomain
-CORS_ALLOWED_ORIGINS=https://www.aogzim.org.zw,https://aogzim.org.zw
+CORS_ALLOWED_ORIGINS=https://www.aogzim.org.zw,https://aogzim.org.zw,https://events.aogzim.org.zw
 ```
 
-`CORS_ALLOWED_ORIGINS` is not optional now. The website and the API are on
-different hosts, so every call from a browser is cross-origin; if the site's
-address is missing here the browser blocks the lot and the pages just show
-"we could not reach the server".
+`CORS_ALLOWED_ORIGINS` is not optional now. The website, the registration
+portal and the API are on three different hosts, so every call from a browser
+is cross-origin; if an address is missing here the browser blocks the lot and
+the pages just show "we could not reach the server".
 
-`.env` and `db.sqlite3` sit in `/home/aogzimorg/api`, which is outside
-`public_html` — nothing there is reachable over the web.
+`.env` sits in `/home/aogzimorg/api`, which is outside `public_html` — nothing
+there is reachable over the web.
+
+### The database — SQLite, for now
+
+`DATABASE_URL` stays unset, so the data lives in `db.sqlite3` beside the
+project. That is what the site already runs on, and it stays that way while the
+event registration module is still being built and iterated on.
+
+MySQL is what the specification asks for and where this ends up. The code is
+ready for it: PyMySQL is installed, and `config/settings.py` applies utf8mb4
+and strict mode the moment a `mysql://` URL appears in `.env`. The right time
+to switch is when registration goes live and the volumes are real.
+
+### Read this before you upload: the database is rebuilt, not migrated
+
+This release changes the user model — sign-in is by email, and there is no
+username field any more — and replaces the `events` tables outright. Neither
+change can be applied on top of the existing `db.sqlite3`: `migrate` will
+either refuse, or appear to succeed while the old tables are still underneath.
+
+So the live data is **carried across** instead. Nothing is lost — every tester
+sign-up, hymn correction and WhatsApp record comes with it.
+
+**On the server, before uploading anything:**
+
+```bash
+cd /home/aogzimorg/api
+source /home/aogzimorg/virtualenv/api/3.12/bin/activate
+
+cp db.sqlite3 db.sqlite3.before-reg-module
+python manage.py dumpdata hymnal messaging --indent 2 --natural-foreign > carry-over.json
+```
+
+Keep both. `db.sqlite3.before-reg-module` is the way back if anything goes
+wrong; `carry-over.json` is what goes into the new database.
+
+**Then upload the code and run:**
+
+```bash
+mv db.sqlite3 db.sqlite3.old                  # moved aside, not deleted
+python manage.py migrate                      # builds the new schema
+python manage.py loaddata carry-over.json     # the tester and hymn data back
+python manage.py seed_rbac --grant-superusers
+python manage.py createsuperuser              # asks for an email now
+python manage.py import_hymns
+```
+
+Only `hymnal` and `messaging` are carried. `auth`, `admin` and `sessions` are
+deliberately left behind — the old accounts are keyed on a username field that
+no longer exists, so they are recreated by `createsuperuser`, and a session
+table is not worth keeping.
+
+Confirm the carry-over landed before deleting anything:
+
+```bash
+python manage.py shell -c "from hymnal.models import TesterSignup, Correction; print(TesterSignup.objects.count(), Correction.objects.count())"
+```
+
+If those match what the site had, `db.sqlite3.old` can go.
 
 ## 4. The hymnal database
 
@@ -87,12 +145,24 @@ Re-upload and re-run `import_hymns` after every hymn correction you apply.
 
 ## 5. Migrate and start
 
+Already done if you followed the carry-over above. On a fresh box:
+
 ```bash
 python manage.py migrate
 python manage.py collectstatic --noinput      # the admin's own CSS
 python manage.py import_hymns                 # expect 170 songs, 786 verses
-python manage.py createsuperuser
+python manage.py seed_rbac --grant-superusers # the permissions and the five roles
+python manage.py createsuperuser              # asks for an email, not a username
 ```
+
+`seed_rbac` writes the permission catalogue and the five standard roles. It is
+idempotent, and it has to be re-run after any deploy that adds a permission —
+without it, a role silently holds one capability fewer than it should.
+
+Run `createsuperuser` **after** `seed_rbac` if you can, or re-run
+`seed_rbac --grant-superusers` afterwards: the portal refuses a sign-in from an
+account with no role, on the grounds that signing someone in to a set of empty
+screens reads as a broken system rather than a missing role.
 
 Then set the cPanel Python App's **Application startup file** to
 `passenger_wsgi.py` and **Application Entry point** to `application`, and hit
@@ -112,6 +182,44 @@ VITE_API_URL=https://api.aogzim.org.zw
 
 Then `npm run build` and upload `dist/` to the main domain's `public_html`.
 The value is baked in at build time, so the site must be rebuilt if it changes.
+
+## 6b. The registration portal — events.aogzim.org.zw
+
+Mashava Ultra-REG is a separate application with its own dark design system,
+so it gets its own subdomain rather than living inside the church site.
+
+1. **cPanel → Domains → Create A New Domain**: `events.aogzim.org.zw`, with a
+   document root of `/home/aogzimorg/events`. It is static files only — no
+   Python app, because it talks to the API on `api.aogzim.org.zw`.
+2. Build it locally and upload:
+
+```bash
+cd mashava-reg
+npm install
+npm run build          # VITE_API_URL comes from .env.production
+```
+
+Upload the contents of `dist/` — **including `img/logo.png` and the icons**,
+which the brand lockup and the installed app icon both need — to
+`/home/aogzimorg/events`, and put an
+`.htaccess` beside them so a refresh on `/events/nyc-2026` does not 404:
+
+```apache
+<IfModule mod_rewrite.c>
+  RewriteEngine On
+  RewriteBase /
+  RewriteRule ^index\.html$ - [L]
+  RewriteCond %{REQUEST_FILENAME} !-f
+  RewriteCond %{REQUEST_FILENAME} !-d
+  RewriteRule . /index.html [L]
+</IfModule>
+```
+
+3. Turn on AutoSSL for the new subdomain, and confirm
+   `https://events.aogzim.org.zw` is in `CORS_ALLOWED_ORIGINS` in the API's
+   `.env`. Without it, sign-in fails with a message about not reaching the
+   server and nothing in the API log — the browser blocks the request before
+   it is ever sent.
 
 ## 7. Check it
 
@@ -150,25 +258,84 @@ if sys.executable != INTERP:
 generated is still in place, or the app has not been restarted.
 `touch tmp/restart.txt`.
 
-**Admin has no styling.** `collectstatic` has not run, or was run before a code
-change. Re-run it and restart.
+**Admin has no styling, or its CSS 404s.** `collectstatic` has not run, or was
+run before a change that added a file. Re-run it and restart:
 
-**500 with nothing useful.** Passenger writes to `stderr.log` in the app root.
-Set `DEBUG=True` briefly *only* if the site is not yet public.
+```bash
+python manage.py collectstatic --noinput && touch tmp/restart.txt
+```
 
-**Database locked.** SQLite on shared hosting can be fussy under concurrent
-writes. The volumes here are small enough that it is fine, but if it starts
-appearing, create a MySQL database in cPanel, `pip install PyMySQL`, and set
-`DATABASE_URL=mysql://user:password@localhost/dbname`.
+Until it does, static URLs fall back to unhashed names — the admin renders
+unstyled rather than failing. Earlier this was a 500 on *every* admin page
+(`ValueError: Missing staticfiles manifest entry for 'admin/css/base.css'`),
+because the manifest storage raises on a name it cannot find and the admin's
+base template asks for its stylesheet before anything else renders. The JSON
+API was unaffected throughout, which is the tell: templates break, endpoints do
+not. See `config/storage.py`.
+
+**500 with nothing useful.** Ask the deployment what broke, rather than
+guessing from the code:
+
+```bash
+python manage.py admin_doctor     # every admin page, with tracebacks
+tail -n 60 logs/django.log        # or stderr.log in the app root
+```
+
+`admin_doctor` signs in as a superuser, requests each admin page against the
+real database and settings, and prints the traceback for anything that is not
+200. It only issues GETs, so it is safe on the live site.
+
+Tracebacks reach `stderr.log` and `logs/django.log` because of the `LOGGING`
+block in settings. Before that existed, Django's default sent them to
+`mail_admins` with no `ADMINS` configured — so a crash on the live site was
+genuinely silent. Setting `DEBUG=True` to see an error is a last resort, and
+never while the site is public.
+
+**`no such table: accounts_user`, or `no such column`.** `migrate` ran against
+the old `db.sqlite3`. Follow the carry-over in section 3: the old file is moved
+aside and a new one built, rather than migrated in place.
+
+**`IntegrityError` from `loaddata`.** It was run twice, or run after the site
+had already taken new sign-ups into the new database. Restore
+`db.sqlite3.before-reg-module`, re-dump, and start the carry-over again.
+
+**Sign-in says the code could not be sent.** That is a 503 and it is honest:
+the mail server refused. Check `SECURITY_FROM_EMAIL` and the mailbox password.
+Do not work around it by turning 2FA off for everyone — turn it off for one
+account (`two_factor_enabled` in the admin) while you fix the mailbox.
+
+**Signed in, but every section is missing.** The account holds no role, or
+`seed_rbac` has not been run since a permission was added. Run
+`python manage.py seed_rbac` and check the user's roles in the admin. A
+superuser is never locked out this way — they hold every permission whether or
+not a role has been granted.
+
+**Paynow rejects every hash.** Almost always a trailing space on
+`PAYNOW_INTEGRATION_KEY`, or the numeric integration *id* pasted in where the
+key belongs. `python manage.py paynowtest` checks for both.
+
+**Payments settle late, or only when someone opens the page.** Paynow could
+not reach `PAYNOW_RESULT_URL`. Payments still settle — the server polls the
+gateway whenever a payment is looked at — but the member waits instead of
+being told at once. Check the URL is public, HTTPS, and exactly
+`https://api.aogzim.org.zw/payments/webhook/paynow/`.
 
 ## Backups
 
-`db.sqlite3` holds every tester sign-up, hymn correction and registration.
-It is a single file — copy it somewhere off the server on a schedule:
+`db.sqlite3` holds every tester sign-up, hymn correction, registration and
+payment. It is one file — copy it off the server on a schedule, as a cPanel
+cron job:
 
 ```bash
-cp /home/aogzimorg/api/db.sqlite3 ~/backups/api-$(date +%F).sqlite3
+sqlite3 /home/aogzimorg/api/db.sqlite3 ".backup /home/aogzimorg/backups/api-$(date +%F).sqlite3"
 ```
+
+`.backup` rather than `cp`: a plain copy of a file being written mid-transaction
+can capture a torn page, and the copy then looks fine until the day you need it.
+
+Section 11.4 of the specification asks for more than a dump that is assumed to
+work — restore one occasionally and run `python manage.py check` against it. A
+backup nobody has ever restored is a hope, not a backup.
 
 ---
 

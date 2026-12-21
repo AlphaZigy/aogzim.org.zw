@@ -1,12 +1,65 @@
+"""
+Event endpoints.
+
+The public ones sit under `public/` so that a route added to the organiser
+side later cannot accidentally become world-readable by sharing a prefix. It
+also makes the split obvious in a log.
+"""
+
 from django.urls import path
+
+from payments import views as payment_views
+from registrations import views as registration_views
 
 from . import views
 
 app_name = "events"
 
 urlpatterns = [
-    path("", views.EventList.as_view(), name="event-list"),
-    path("status/", views.RegistrationStatus.as_view(), name="registration-status"),
-    path("<slug:slug>/", views.EventDetail.as_view(), name="event-detail"),
-    path("<slug:slug>/register/", views.RegistrationCreate.as_view(), name="event-register"),
+    # --- public, unauthenticated -------------------------------------------
+    path("public/", views.PublicEventList.as_view(), name="public-list"),
+    path("public/<slug:slug>/", views.PublicEventDetail.as_view(), name="public-detail"),
+    path(
+        "public/<slug:slug>/register/",
+        registration_views.PublicRegister.as_view(),
+        name="public-register",
+    ),
+    # --- organiser ----------------------------------------------------------
+    path("overview/", views.Overview.as_view(), name="overview"),
+    path("", views.EventList.as_view(), name="list"),
+    path("<int:event_id>/", views.EventDetail.as_view(), name="detail"),
+    path("<int:event_id>/state/", views.EventState.as_view(), name="state"),
+    path("<int:event_id>/permissions/", views.MyPermissions.as_view(), name="permissions"),
+    path("<int:event_id>/audit/", views.EventAuditLog.as_view(), name="audit"),
+    path("<int:event_id>/statistics/", views.EventStatistics.as_view(), name="statistics"),
+    path("<int:event_id>/organisers/", views.EventOrganisers.as_view(), name="organisers"),
+    path(
+        "<int:event_id>/registrations/",
+        registration_views.EventRegistrations.as_view(),
+        name="registration-list",
+    ),
+    path(
+        "<int:event_id>/payments/",
+        payment_views.EventPayments.as_view(),
+        name="payment-list",
+    ),
+    path("<int:event_id>/categories/", views.CategoryList.as_view(), name="category-list"),
+    path(
+        "<int:event_id>/categories/<int:pk>/",
+        views.CategoryDetail.as_view(),
+        name="category-detail",
+    ),
+    path("<int:event_id>/pricing/", views.PricingPeriodList.as_view(), name="pricing-list"),
+    path(
+        "<int:event_id>/pricing/<int:pk>/",
+        views.PricingPeriodDetail.as_view(),
+        name="pricing-detail",
+    ),
+    path("<int:event_id>/prices/", views.PriceGrid.as_view(), name="price-grid"),
+    path("<int:event_id>/fields/", views.CustomFieldList.as_view(), name="field-list"),
+    path(
+        "<int:event_id>/fields/<int:pk>/",
+        views.CustomFieldDetail.as_view(),
+        name="field-detail",
+    ),
 ]

@@ -1,17 +1,18 @@
 import type { ReactNode } from 'react'
 import { Link } from 'react-router-dom'
 import PageHeader from '../components/PageHeader'
+import { EVENTS_URL } from '../lib/links'
 import Reveal from '../components/Reveal'
 import SectionHeading from '../components/SectionHeading'
 import { usePageMeta } from '../hooks/usePageMeta'
 
-type SitemapEntry = { label: string; to?: string }
+type SitemapEntry = { label: string; to?: string; href?: string }
 
 const MAIN_PAGES: SitemapEntry[] = [
   { label: 'Homepage', to: '/' },
   { label: 'About Us', to: '/about' },
   { label: 'Ministries', to: '/ministries' },
-  { label: 'Events', to: '/events' },
+  { label: 'Events', href: EVENTS_URL },
   { label: 'Contact Us', to: '/contact' },
   { label: 'Give Online', to: '/donate' },
 ]
@@ -23,8 +24,9 @@ const HYMNAL_PAGES: SitemapEntry[] = [
 ]
 
 const EVENT_PAGES: SitemapEntry[] = [
-  { label: 'All events', to: '/events' },
-  { label: 'Check my registration', to: '/events/status' },
+  { label: 'All events', href: `${EVENTS_URL}/events` },
+  { label: 'Check a registration', href: `${EVENTS_URL}/status` },
+  { label: 'Organiser sign-in', href: `${EVENTS_URL}/sign-in` },
 ]
 
 const LEADERSHIP: SitemapEntry[] = [
@@ -69,7 +71,15 @@ function EntryList({ entries }: { entries: SitemapEntry[] }) {
     <ul className="mb-0 list-none pl-0">
       {entries.map((entry) => (
         <li key={entry.label} className="mb-2">
-          {entry.to ? (
+          {entry.href ? (
+            /* Another deployment, listed like any other page — the sitemap is
+               where someone looks for everything the church offers, and the
+               registration platform is one of those things. */
+            <a href={entry.href} className="no-underline">
+              <i className="fa fa-angle-right mr-2 text-primary" />
+              {entry.label}
+            </a>
+          ) : entry.to ? (
             <Link to={entry.to} className="no-underline">
               <i className="fa fa-angle-right mr-2 text-primary" />
               {entry.label}

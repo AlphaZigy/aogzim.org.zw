@@ -1,0 +1,12 @@
+
+# Build output for uploading. Rebuilt whenever it is needed.
+upload/
+
+# Kept local only: this repository is public.
+# project/ is the Firebase Studio handover from the events team.
+project/
+spec.txt
+aogzim_backend/*.zip
+
+# TypeScript incremental build state
+*.tsbuildinfo

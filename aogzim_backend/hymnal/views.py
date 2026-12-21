@@ -1,8 +1,11 @@
+from django.conf import settings
 from django.db.models import Count
 from rest_framework import generics
 
+from common.background import defer
 from common.notify import notify_staff
 
+from .invites import invite
 from .models import Correction, Hymn, TesterSignup
 from .serializers import (
     CorrectionSerializer,
@@ -27,6 +30,14 @@ class TesterSignupCreate(generics.CreateAPIView):
             f"Phone: {signup.phone or '—'}\n"
             f"Google account: {'yes' if signup.is_gmail else 'NO — cannot be invited as-is'}",
         )
+
+        # The invitation goes out now, not when somebody next opens the admin.
+        # Off the request thread: an SMTP handshake and a Twilio call are three
+        # or four seconds this form has no business making anybody wait for,
+        # and a failure in either must not turn a signup that worked into a
+        # 500. What did not go out stays unstamped for the sweeper.
+        if settings.AUTO_INVITE_TESTERS:
+            defer(lambda: invite(signup), name=f"invite:{signup.pk}")
 
 
 class HymnList(generics.ListAPIView):

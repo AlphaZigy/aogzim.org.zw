@@ -1,6 +1,7 @@
 import { Fragment, useEffect, useState } from 'react'
 import { Link, NavLink, useLocation } from 'react-router-dom'
 import ArrowBadge from './ArrowBadge'
+import { EVENTS_URL, isExternal, type SiteLink } from '../lib/links'
 import Reveal from './Reveal'
 
 const REGIONS = [
@@ -22,11 +23,19 @@ const SOCIALS = [
   { icon: 'fab fa-instagram', label: 'Instagram' },
 ]
 
-const NAV_LINKS = [
+/*
+  Events is a link to another deployment, not another organisation.
+
+  It renders as an ordinary nav item, in the same styling, opening in the same
+  tab. Anything that marked it out — a new window, an external-link glyph —
+  would tell members the registration platform is somebody else's, which is
+  exactly what it is not.
+*/
+const NAV_LINKS: SiteLink[] = [
   { to: '/', label: 'Home' },
   { to: '/about', label: 'About' },
   { to: '/ministries', label: 'Ministries' },
-  { to: '/events', label: 'Events' },
+  { href: EVENTS_URL, label: 'Events' },
 ]
 
 export default function Navbar() {
@@ -122,11 +131,21 @@ export default function Navbar() {
             menuOpen ? 'flex' : 'hidden'
           } xl:flex xl:basis-auto`}>
           <div className="ml-auto flex w-full flex-col border-t border-black/[0.07] bg-dark p-6 mt-[10px] xl:mt-0 xl:w-auto xl:flex-row xl:border-0 xl:bg-transparent xl:p-0">
-            {NAV_LINKS.map((link) => (
-              <NavLink key={link.to} to={link.to} end={link.to === '/'} className={navLinkClass}>
-                {link.label}
-              </NavLink>
-            ))}
+            {NAV_LINKS.map((link) =>
+              isExternal(link) ? (
+                <a key={link.href} href={link.href} className="nav-link">
+                  {link.label}
+                </a>
+              ) : (
+                <NavLink
+                  key={link.to}
+                  to={link.to}
+                  end={link.to === '/'}
+                  className={navLinkClass}>
+                  {link.label}
+                </NavLink>
+              ),
+            )}
 
             <div className="nav-item relative">
               <a

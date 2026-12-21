@@ -17,7 +17,13 @@ PREFIX = settings.URL_PREFIX
 urlpatterns = [
     path(f"{PREFIX}admin/", admin.site.urls),
     path(f"{PREFIX}hymnal/", include("hymnal.urls")),
+    # Mashava Ultra-REG. Sign-in and event management; the registration and
+    # payment endpoints join them as their phases land.
+    path(f"{PREFIX}auth/", include("accounts.urls")),
     path(f"{PREFIX}events/", include("events.urls")),
+    path(f"{PREFIX}registrations/", include("registrations.urls")),
+    path(f"{PREFIX}payments/", include("payments.urls")),
+    path(f"{PREFIX}org/", include("org.urls")),
     path(f"{PREFIX}", include("messaging.urls")),
 ]
 

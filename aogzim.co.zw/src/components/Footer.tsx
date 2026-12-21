@@ -1,5 +1,6 @@
 import { Link } from 'react-router-dom'
 import Reveal from './Reveal'
+import { EVENTS_URL, isExternal, type SiteLink } from '../lib/links'
 
 const SOCIALS = [
   { icon: 'fab fa-facebook-f', label: 'Facebook' },
@@ -8,12 +9,13 @@ const SOCIALS = [
   { icon: 'fab fa-instagram', label: 'Instagram' },
 ]
 
-const QUICK_LINKS = [
+const QUICK_LINKS: SiteLink[] = [
   { to: '/about', label: 'About Us' },
   { to: '/contact', label: 'Contact Us' },
   { to: '/ministries', label: 'Ministries' },
   { to: '/executive', label: 'Leadership' },
-  { to: '/events', label: 'Events' },
+  // Another deployment, deliberately indistinguishable from a page here.
+  { href: EVENTS_URL, label: 'Events' },
   { to: '/hymnal', label: 'AOG Hymns App' },
   { to: '/donate', label: 'Give Online' },
 ]
@@ -82,11 +84,17 @@ export default function Footer() {
 
           <div className="mt-12 w-full px-6 md:w-1/2 lg:w-1/4">
             <h5 className="mb-6 text-light">Quick Links</h5>
-            {QUICK_LINKS.map((link) => (
-              <Link key={link.to} className="btn btn-link" to={link.to}>
-                {link.label}
-              </Link>
-            ))}
+            {QUICK_LINKS.map((link) =>
+              isExternal(link) ? (
+                <a key={link.href} className="btn btn-link" href={link.href}>
+                  {link.label}
+                </a>
+              ) : (
+                <Link key={link.to} className="btn btn-link" to={link.to}>
+                  {link.label}
+                </Link>
+              ),
+            )}
           </div>
 
           <div className="mt-12 w-full px-6 md:w-1/2 lg:w-1/4">

@@ -29,16 +29,22 @@
 <priority>0.8</priority>
 </url>
 
+<!--
+  Event registration lives on its own subdomain. Listed here because a search
+  engine reaching this file should be told where the pages went, rather than
+  following /events into a redirect and deciding the content moved somewhere
+  it cannot vouch for.
+-->
 <url>
-<loc>https://www.aogzim.org.zw/events</loc>
-<lastmod>2026-09-01</lastmod>
+<loc>https://events.aogzim.org.zw/events</loc>
+<lastmod>2026-09-03</lastmod>
 <changefreq>weekly</changefreq>
 <priority>0.9</priority>
 </url>
 
 <url>
-<loc>https://www.aogzim.org.zw/events/status</loc>
-<lastmod>2026-09-01</lastmod>
+<loc>https://events.aogzim.org.zw/status</loc>
+<lastmod>2026-09-03</lastmod>
 <changefreq>monthly</changefreq>
 <priority>0.6</priority>
 </url>

@@ -1,0 +1,36 @@
+# Single-page routing for events.aogzim.org.zw
+#
+# The application owns its URLs — /events/nyc-2026, /status, /manage/events/3 —
+# but none of them is a file on disk. Without this, everything except the front
+# page 404s the moment somebody refreshes or opens a link they were sent.
+#
+# The API is on api.aogzim.org.zw, a different host, so there is nothing here
+# to exclude from the rewrite.
+
+<IfModule mod_rewrite.c>
+  RewriteEngine On
+  RewriteBase /
+
+  RewriteRule ^index\.html$ - [L]
+
+  # Anything that really is a file or a folder is served as itself: the
+  # bundles, the icons, the manifest and the service worker.
+  RewriteCond %{REQUEST_FILENAME} !-f
+  RewriteCond %{REQUEST_FILENAME} !-d
+  RewriteRule . /index.html [L]
+</IfModule>
+
+<IfModule mod_headers.c>
+  # The hashed bundles never change under their own name, so they can be kept
+  # for a year. index.html and the service worker must not be: a cached
+  # sw.js is a user stuck on an old version of the whole application.
+  <FilesMatch "\.(js|css|woff2|png|ico)$">
+    Header set Cache-Control "public, max-age=31536000, immutable"
+  </FilesMatch>
+  <FilesMatch "^(index\.html|sw\.js|manifest\.webmanifest)$">
+    Header set Cache-Control "no-cache, must-revalidate"
+  </FilesMatch>
+</IfModule>
+
+# The manifest has its own media type, and some hosts do not know it.
+AddType application/manifest+json .webmanifest

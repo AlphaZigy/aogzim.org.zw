@@ -1,146 +1,226 @@
-import csv
+"""
+Configuring an event.
+
+Everything an event needs is edited from its own page: categories, pricing
+periods, the questions on its form and who staffs it. Nesting them as inlines
+rather than as separate list pages matters — the alternative is an
+administrator setting up NYC 2026 across five screens and forgetting one, and
+the one they forget is usually the pricing.
+"""
 
 from django.contrib import admin
-from django.http import HttpResponse
-from django.utils import timezone
+from django.utils.html import format_html
 
-from .models import Event, Registration
+from accounts.access import forget
+
+from .models import (
+    CategoryPrice,
+    CustomField,
+    CustomFieldOption,
+    Event,
+    EventCategory,
+    EventUserAssignment,
+    PricingPeriod,
+)
+
+
+class EventCategoryInline(admin.TabularInline):
+    model = EventCategory
+    extra = 1
+    fields = ["name", "description", "order", "is_active"]
+
+
+class PricingPeriodInline(admin.TabularInline):
+    model = PricingPeriod
+    extra = 1
+    fields = ["name", "starts_on", "ends_on", "order", "price_summary"]
+    readonly_fields = ["price_summary"]
+
+    @admin.display(description="Prices")
+    def price_summary(self, period):
+        if not period.pk:
+            return "Save the period, then set its prices below."
+        prices = period.prices.select_related("category")
+        if not prices:
+            return format_html(
+                '<span style="color:#b3261e">No prices set — registration will fail.</span>'
+            )
+        return ", ".join(f"{price.category.name} {price.amount}" for price in prices)
+
+
+class CustomFieldInline(admin.TabularInline):
+    model = CustomField
+    extra = 0
+    fields = ["order", "label", "key", "kind", "required", "is_active", "option_summary"]
+    readonly_fields = ["option_summary"]
+
+    @admin.display(description="Options")
+    def option_summary(self, field):
+        if not field.pk:
+            return ""
+        if not field.takes_options:
+            return "—"
+        values = list(field.options.values_list("value", flat=True))
+        if not values:
+            return format_html(
+                '<span style="color:#b3261e">None yet — add them on the field’s own page.</span>'
+            )
+        return ", ".join(values)
+
+
+class EventUserAssignmentInline(admin.TabularInline):
+    model = EventUserAssignment
+    fk_name = "event"
+    extra = 1
+    autocomplete_fields = ["user"]
+    verbose_name_plural = "Organisers assigned to this event"
 
 
 @admin.register(Event)
 class EventAdmin(admin.ModelAdmin):
-    list_display = ["title", "starts_on", "venue", "status", "registered", "open_now"]
-    list_filter = ["status", "starts_on"]
-    search_fields = ["title", "venue"]
-    prepopulated_fields = {"slug": ["title"]}
-
-    fieldsets = [
-        (None, {"fields": ["title", "slug", "subtitle", "description", "banner_image"]}),
-        ("When and where", {"fields": ["venue", "starts_on", "ends_on"]}),
-        (
-            "Registration",
-            {
-                "fields": [
-                    "status",
-                    "registration_opens",
-                    "registration_closes",
-                    "capacity",
-                    "fee_note",
-                ]
-            },
-        ),
-        (
-            "Questions to ask delegates",
-            {
-                "description": "Only the questions this event actually needs. "
-                "Name, phone, assembly and region are always asked.",
-                "fields": [
-                    "asks_travel_dates",
-                    "asks_accommodation",
-                    "asks_dietary",
-                    "asks_medical",
-                    "asks_emergency_contact",
-                ],
-            },
-        ),
-    ]
-
-    @admin.display(description="Registered")
-    def registered(self, obj):
-        if obj.capacity:
-            return f"{obj.registration_count} / {obj.capacity}"
-        return obj.registration_count
-
-    @admin.display(description="Accepting registrations", boolean=True)
-    def open_now(self, obj):
-        return obj.registration_open
-
-
-@admin.register(Registration)
-class RegistrationAdmin(admin.ModelAdmin):
     list_display = [
-        "reference",
-        "full_name",
-        "phone",
-        "event",
-        "assembly",
-        "region",
-        "status",
-        "created_at",
+        "name",
+        "code",
+        "starts_on",
+        "state",
+        "registration_state",
+        "registration_count",
+        "payment_required",
     ]
-    list_filter = ["event", "status", "region", "accommodation_needed", "age_group", "gender"]
-    search_fields = ["reference", "full_name", "phone", "email", "assembly"]
-    date_hierarchy = "created_at"
-    list_select_related = ["event"]
-    actions = ["export_csv", "mark_confirmed", "mark_checked_in", "mark_cancelled"]
-
-    readonly_fields = ["reference", "created_at", "checked_in_at", "submitted_ip", "user_agent"]
+    list_filter = ["is_active", "registration_open", "payment_required"]
+    search_fields = ["name", "code", "venue"]
+    prepopulated_fields = {"slug": ["name"]}
+    date_hierarchy = "starts_on"
+    inlines = [
+        EventCategoryInline,
+        PricingPeriodInline,
+        CustomFieldInline,
+        EventUserAssignmentInline,
+    ]
 
     fieldsets = [
-        (None, {"fields": ["reference", "event", "status"]}),
-        ("Delegate", {"fields": ["full_name", "phone", "email", "gender", "age_group"]}),
-        ("Church", {"fields": ["assembly", "region"]}),
+        (None, {"fields": ["name", "code", "slug", "description", "banner_image"]}),
+        ("When and where", {"fields": ["starts_on", "ends_on", "venue"]}),
         (
-            "Logistics",
+            "Availability",
             {
                 "fields": [
-                    "arrival_date",
-                    "departure_date",
-                    "accommodation_needed",
-                    "dietary_needs",
-                    "medical_notes",
-                ]
+                    "is_active",
+                    "registration_open",
+                    "registration_opens_at",
+                    "registration_closes_at",
+                    "ignore_registration_window",
+                    "capacity",
+                ],
+                "description": (
+                    "<b>Active</b> and <b>registration open</b> are separate "
+                    "questions. An event can be active with registration closed "
+                    "(published, not yet open), or inactive and closed (last "
+                    "year's)."
+                ),
             },
         ),
-        ("Emergency contact", {"fields": ["emergency_contact_name", "emergency_contact_phone"]}),
-        ("Office", {"fields": ["admin_notes", "checked_in_at"]}),
+        ("Money", {"fields": ["payment_required", "currency"]}),
         (
-            "Submission",
-            {"classes": ["collapse"], "fields": ["created_at", "submitted_ip", "user_agent"]},
+            "Organising contact",
+            {"fields": ["department", "contact_name", "contact_phone", "contact_email"]},
         ),
+        ("Record", {"fields": ["created_by", "created_at", "updated_at"], "classes": ["collapse"]}),
     ]
+    readonly_fields = ["created_at", "updated_at"]
 
-    @admin.action(description="Export selected as CSV")
-    def export_csv(self, request, queryset):
-        response = HttpResponse(content_type="text/csv; charset=utf-8")
-        stamp = timezone.now().strftime("%Y%m%d")
-        response["Content-Disposition"] = f'attachment; filename="registrations-{stamp}.csv"'
-        # Excel on a Windows machine at the church office needs the BOM to read
-        # the accented names as UTF-8 rather than mojibake.
-        response.write("﻿")
+    @admin.display(description="Status")
+    def state(self, event):
+        return "Active" if event.is_active else "Archived"
 
-        columns = [
-            "reference", "event", "full_name", "phone", "email", "gender", "age_group",
-            "assembly", "region", "arrival_date", "departure_date", "accommodation_needed",
-            "dietary_needs", "medical_notes", "emergency_contact_name",
-            "emergency_contact_phone", "status", "created_at",
-        ]
-        writer = csv.writer(response)
-        writer.writerow(column.replace("_", " ").title() for column in columns)
+    @admin.display(description="Registration")
+    def registration_state(self, event):
+        reason = event.registration_blocked_reason()
+        if not reason:
+            return format_html('<span style="color:#1b7f3b">Open</span>')
+        return format_html('<span style="color:#8a6d00">{}</span>', reason)
 
-        for registration in queryset.select_related("event"):
-            writer.writerow(
-                [
-                    registration.event.title if column == "event"
-                    else getattr(registration, column)
-                    for column in columns
-                ]
-            )
-        return response
+    @admin.display(description="Registrations")
+    def registration_count(self, event):
+        return event.confirmed_or_pending_count
 
-    @admin.action(description="Mark as confirmed")
-    def mark_confirmed(self, request, queryset):
-        updated = queryset.update(status=Registration.Status.CONFIRMED)
-        self.message_user(request, f"{updated} confirmed.")
+    def save_model(self, request, obj, form, change):
+        if not change and obj.created_by_id is None:
+            obj.created_by = request.user
+        super().save_model(request, obj, form, change)
 
-    @admin.action(description="Mark as checked in")
-    def mark_checked_in(self, request, queryset):
-        updated = queryset.update(
-            status=Registration.Status.CHECKED_IN, checked_in_at=timezone.now()
-        )
-        self.message_user(request, f"{updated} checked in.")
+    def save_related(self, request, form, formsets, change):
+        super().save_related(request, form, formsets, change)
+        # Assignments decide who can reach this event; a stale cache would
+        # leave a just-removed organiser with access for up to a minute.
+        for assignment in form.instance.assignments.select_related("user"):
+            forget(assignment.user)
 
-    @admin.action(description="Mark as cancelled")
-    def mark_cancelled(self, request, queryset):
-        updated = queryset.update(status=Registration.Status.CANCELLED)
-        self.message_user(request, f"{updated} cancelled.")
+
+class CategoryPriceInline(admin.TabularInline):
+    model = CategoryPrice
+    extra = 1
+    autocomplete_fields = ["category"]
+
+
+@admin.register(PricingPeriod)
+class PricingPeriodAdmin(admin.ModelAdmin):
+    list_display = ["name", "event", "starts_on", "ends_on", "current", "price_count"]
+    list_filter = ["event"]
+    search_fields = ["name", "event__name", "event__code"]
+    inlines = [CategoryPriceInline]
+
+    @admin.display(boolean=True, description="Current")
+    def current(self, period):
+        return period.is_current
+
+    @admin.display(description="Prices")
+    def price_count(self, period):
+        return period.prices.count()
+
+
+class CustomFieldOptionInline(admin.TabularInline):
+    model = CustomFieldOption
+    extra = 3
+
+
+@admin.register(CustomField)
+class CustomFieldAdmin(admin.ModelAdmin):
+    list_display = ["label", "event", "kind", "required", "order", "is_active"]
+    list_filter = ["event", "kind", "required", "is_active"]
+    search_fields = ["label", "key", "event__name"]
+    inlines = [CustomFieldOptionInline]
+
+    def get_readonly_fields(self, request, obj=None):
+        # The key is what answers are filed under. Changing it after answers
+        # exist orphans every one of them, so it is only editable before the
+        # field has been used.
+        if obj and obj.values.exists():
+            return ["key"]
+        return []
+
+
+@admin.register(EventCategory)
+class EventCategoryAdmin(admin.ModelAdmin):
+    list_display = ["name", "event", "order", "is_active"]
+    list_filter = ["event", "is_active"]
+    search_fields = ["name", "event__name"]
+
+
+@admin.register(EventUserAssignment)
+class EventUserAssignmentAdmin(admin.ModelAdmin):
+    list_display = ["user", "event", "assigned_by", "created_at"]
+    list_filter = ["event"]
+    search_fields = ["user__email", "user__full_name", "event__name"]
+    autocomplete_fields = ["user", "event"]
+
+    def save_model(self, request, obj, form, change):
+        if obj.assigned_by_id is None:
+            obj.assigned_by = request.user
+        super().save_model(request, obj, form, change)
+        forget(obj.user)
+
+    def delete_model(self, request, obj):
+        user = obj.user
+        super().delete_model(request, obj)
+        forget(user)

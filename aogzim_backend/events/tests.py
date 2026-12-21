@@ -1,152 +1,244 @@
-from datetime import date, timedelta
+"""
+Event configuration: the two switches, the registration window, and pricing.
 
+The pricing tests are the ones worth reading. Section 6 says the member never
+types an amount — it is resolved from event, category and date — and section
+6.2 says the resolved amount is then locked onto the registration. Both are
+easy to write and easy to quietly lose, and losing either shows up first as a
+reconciliation that does not balance.
+"""
 
-from django.urls import reverse
+import datetime
+
 from django.utils import timezone
+
+from common.factories import (
+    make_category,
+    make_event,
+    make_period,
+    priced_event,
+    set_price,
+)
 from common.testing import ApiTestCase
-
-from events.models import Event, Registration
-
-
-def make_event(slug="mashava-ultra-2026", **overrides):
-    return Event.objects.create(
-        slug=slug,
-        title="Mashava Ultra 2026",
-        venue="Mashava Showgrounds",
-        starts_on=date(2026, 12, 10),
-        ends_on=date(2026, 12, 14),
-        **{"status": Event.Status.OPEN, **overrides},
-    )
+from events.models import CustomField, Event, PriceUnavailable
 
 
-class EventVisibilityTests(ApiTestCase):
-    @classmethod
-    def setUpTestData(cls):
-        make_event()
-        make_event(slug="youth-camp", status=Event.Status.CLOSED)
-        make_event(slug="not-announced", status=Event.Status.DRAFT)
+class SwitchTests(ApiTestCase):
+    """Active/Inactive and Registration Open/Closed are separate questions."""
 
-    def test_drafts_are_invisible_to_the_website(self):
-        response = self.client.get(reverse("events:event-list"))
-        self.assertEqual({row["slug"] for row in response.data}, {"mashava-ultra-2026", "youth-camp"})
+    def test_active_with_registration_closed_is_a_real_state(self):
+        event = make_event(is_active=True, registration_open=False)
+        self.assertTrue(event.is_active)
+        self.assertFalse(event.accepts_registrations)
+        self.assertIn("closed", event.registration_blocked_reason().lower())
 
-    def test_a_draft_cannot_be_reached_by_guessing_its_slug(self):
-        response = self.client.get(reverse("events:event-detail", kwargs={"slug": "not-announced"}))
-        self.assertEqual(response.status_code, 404)
+    def test_archived_events_do_not_accept_registrations(self):
+        event = make_event(is_active=False, registration_open=True)
+        self.assertFalse(event.accepts_registrations)
 
-    def test_detail_says_which_questions_to_ask(self):
-        Event.objects.filter(slug="mashava-ultra-2026").update(asks_dietary=True, asks_medical=False)
-        response = self.client.get(reverse("events:event-detail", kwargs={"slug": "mashava-ultra-2026"}))
-        self.assertTrue(response.data["asks"]["dietary"])
-        self.assertFalse(response.data["asks"]["medical"])
+    def test_an_open_event_inside_its_window_accepts(self):
+        event = make_event(
+            registration_opens_at=timezone.now() - datetime.timedelta(days=1),
+            registration_closes_at=timezone.now() + datetime.timedelta(days=1),
+        )
+        self.assertEqual(event.registration_blocked_reason(), "")
+
+    def test_before_the_window_opens_the_date_is_named(self):
+        opens = timezone.now() + datetime.timedelta(days=10)
+        event = make_event(registration_opens_at=opens)
+        self.assertIn("Registration opens on", event.registration_blocked_reason())
+
+    def test_after_the_window_closes_registration_is_refused(self):
+        event = make_event(registration_closes_at=timezone.now() - datetime.timedelta(days=1))
+        self.assertFalse(event.accepts_registrations)
+
+    def test_an_administrator_can_override_the_window(self):
+        """Section 5.3 — an authorised administrator may take a late one."""
+        event = make_event(
+            registration_closes_at=timezone.now() - datetime.timedelta(days=1),
+            ignore_registration_window=True,
+        )
+        self.assertEqual(event.registration_blocked_reason(), "")
+
+    def test_capacity_closes_the_event(self):
+        from common.factories import make_attendee, make_contact, make_registration
+
+        event, categories = priced_event()
+        event.capacity = 1
+        event.save(update_fields=["capacity"])
+
+        contact = make_contact()
+        make_registration(event, categories["Adult"], make_attendee(contact))
+
+        event.refresh_from_db()
+        self.assertTrue(event.is_full)
+        self.assertIn("full", event.registration_blocked_reason().lower())
+
+    def test_a_cancelled_registration_frees_its_place(self):
+        from common.factories import make_attendee, make_contact, make_registration
+
+        event, categories = priced_event()
+        event.capacity = 1
+        event.save(update_fields=["capacity"])
+
+        registration = make_registration(
+            event, categories["Adult"], make_attendee(make_contact())
+        )
+        registration.cancel("changed their mind")
+
+        self.assertFalse(Event.objects.get(pk=event.pk).is_full)
 
 
-class RegistrationTests(ApiTestCase):
+class PricingTests(ApiTestCase):
+    """The specification's own worked example, section 6.1."""
+
     def setUp(self):
         super().setUp()
         self.event = make_event()
-        self.url = reverse("events:event-register", kwargs={"slug": self.event.slug})
+        self.adult = make_category(self.event, "Adult", order=0)
+        self.youth = make_category(self.event, "Youth", order=1)
+        self.child = make_category(self.event, "Child", order=2)
 
-    def register(self, **overrides):
-        return self.client.post(
-            self.url, {"full_name": "Tafadzwa Moyo", "phone": "0771234567", **overrides}, format="json"
+        today = timezone.localdate()
+        self.early = make_period(
+            self.event,
+            "Early",
+            starts_on=today - datetime.timedelta(days=40),
+            ends_on=today - datetime.timedelta(days=11),
+        )
+        self.normal = make_period(
+            self.event,
+            "Normal",
+            starts_on=today - datetime.timedelta(days=10),
+            ends_on=today + datetime.timedelta(days=20),
+        )
+        self.late = make_period(
+            self.event,
+            "Late",
+            starts_on=today + datetime.timedelta(days=21),
+            ends_on=today + datetime.timedelta(days=35),
         )
 
-    def test_registering_returns_a_reference_to_quote_at_the_gate(self):
-        response = self.register()
-        self.assertEqual(response.status_code, 201)
-        self.assertEqual(response.data["reference"], Registration.objects.get().reference)
-        self.assertEqual(len(response.data["reference"]), 6)
+        for period, prices in [
+            (self.early, {self.adult: 20, self.youth: 15, self.child: 10}),
+            (self.normal, {self.adult: 25, self.youth: 20, self.child: 15}),
+            (self.late, {self.adult: 30, self.youth: 25, self.child: 20}),
+        ]:
+            for category, amount in prices.items():
+                set_price(period, category, amount)
 
-    def test_references_avoid_characters_that_are_misread_aloud(self):
-        for index in range(10):
-            self.register(phone=f"07712345{index:02d}", full_name=f"Person {index}")
-        for reference in Registration.objects.values_list("reference", flat=True):
-            self.assertFalse(set(reference) & set("IO01"), f"{reference} contains an ambiguous character")
+    def test_the_date_picks_the_period(self):
+        today = timezone.localdate()
+        cases = [
+            (today - datetime.timedelta(days=20), "Early", 20),
+            (today, "Normal", 25),
+            (today + datetime.timedelta(days=25), "Late", 30),
+        ]
+        for on_date, expected_period, expected_amount in cases:
+            amount, period = self.event.resolve_price(self.adult, on_date)
+            self.assertEqual(period.name, expected_period, str(on_date))
+            self.assertEqual(int(amount), expected_amount, str(on_date))
 
-    def test_the_same_number_in_a_different_format_is_still_a_duplicate(self):
-        """The bug this guards: one person registering four times, four ways."""
-        self.register()
-        for typed in ["+263771234567", "077 123 4567", "263771234567", "771234567"]:
-            with self.subTest(typed=typed):
-                response = self.register(phone=typed)
-                self.assertEqual(response.status_code, 400)
-                self.assertIn("phone", response.data)
-        self.assertEqual(Registration.objects.count(), 1)
+    def test_the_category_picks_the_price_within_the_period(self):
+        for category, expected in [(self.adult, 25), (self.youth, 20), (self.child, 15)]:
+            amount, _period = self.event.resolve_price(category)
+            self.assertEqual(int(amount), expected, category.name)
 
-    def test_someone_already_registered_is_not_told_the_event_is_full(self):
-        self.register()
-        Event.objects.filter(pk=self.event.pk).update(capacity=1)
-        response = self.register(phone="+263771234567")
-        self.assertIn("phone", response.data)
+    def test_a_free_event_costs_nothing_and_needs_no_configuration(self):
+        free = make_event(code="FREE26", name="Free Event", payment_required=False)
+        category = make_category(free, "Everyone")
+        amount, period = free.resolve_price(category)
+        self.assertEqual(amount, 0)
+        self.assertIsNone(period)
 
-    def test_a_full_event_turns_new_delegates_away(self):
-        Event.objects.filter(pk=self.event.pk).update(capacity=1)
-        self.register()
-        response = self.register(phone="0712000111", full_name="Anna Dube")
-        self.assertEqual(response.status_code, 400)
-        self.assertIn("full", str(response.data))
+    def test_a_date_no_period_covers_refuses_rather_than_charging_nothing(self):
+        """
+        Registering someone for $0 because the pricing lapsed is a financial
+        error nobody notices until reconciliation. It has to stop the flow.
+        """
+        gap = timezone.localdate() + datetime.timedelta(days=200)
+        with self.assertRaises(PriceUnavailable):
+            self.event.resolve_price(self.adult, gap)
 
-    def test_a_cancelled_delegate_frees_their_place(self):
-        Event.objects.filter(pk=self.event.pk).update(capacity=1)
-        self.register()
-        Registration.objects.update(status=Registration.Status.CANCELLED)
-        self.assertEqual(self.register(phone="0712000111").status_code, 201)
+    def test_a_category_with_no_price_in_the_period_refuses(self):
+        minister = make_category(self.event, "Minister")
+        with self.assertRaises(PriceUnavailable):
+            self.event.resolve_price(minister)
 
-    def test_registration_closes_on_its_date(self):
-        Event.objects.filter(pk=self.event.pk).update(
-            registration_closes=timezone.now() - timedelta(days=1)
-        )
-        self.assertEqual(self.register().status_code, 400)
-
-    def test_a_closed_event_takes_no_registrations(self):
-        Event.objects.filter(pk=self.event.pk).update(status=Event.Status.CLOSED)
-        self.assertEqual(self.register().status_code, 400)
-
-    def test_leaving_before_arriving_is_rejected(self):
-        response = self.register(arrival_date="2026-12-14", departure_date="2026-12-10")
-        self.assertEqual(response.status_code, 400)
-        self.assertIn("departure_date", response.data)
-
-    def test_honeypot_rejects(self):
-        self.assertEqual(self.register(website="spam").status_code, 400)
-        self.assertFalse(Registration.objects.exists())
-
-
-class StatusLookupTests(ApiTestCase):
-    def setUp(self):
-        super().setUp()
-        self.event = make_event()
-        self.url = reverse("events:registration-status")
-        self.client.post(
-            reverse("events:event-register", kwargs={"slug": self.event.slug}),
-            {"full_name": "Tafadzwa Moyo", "phone": "0771234567"},
-            format="json",
+    def test_period_for_returns_none_outside_every_period(self):
+        self.assertIsNone(
+            self.event.period_for(timezone.localdate() + datetime.timedelta(days=200))
         )
 
-    def test_found_however_the_number_is_typed(self):
-        for typed in ["0771234567", "+263771234567", "263 77 123 4567", "077-123-4567"]:
-            with self.subTest(typed=typed):
-                response = self.client.post(self.url, {"phone": typed}, format="json")
-                self.assertEqual(response.status_code, 200)
-                self.assertEqual(response.data["registrations"][0]["full_name"], "Tafadzwa Moyo")
 
-    def test_unknown_number_is_a_clean_404(self):
-        response = self.client.post(self.url, {"phone": "0719999999"}, format="json")
-        self.assertEqual(response.status_code, 404)
-        self.assertFalse(response.data["found"])
+class PriceLockingTests(ApiTestCase):
+    """Section 6.2 — existing registrations keep the amount they recorded."""
 
-    def test_nonsense_is_a_400_not_a_404(self):
-        self.assertEqual(self.client.post(self.url, {"phone": "123"}, format="json").status_code, 400)
+    def test_a_later_price_change_does_not_reach_back(self):
+        from common.factories import make_attendee, make_contact, make_registration
 
-    def test_cancelled_registrations_are_not_reported_as_live(self):
-        Registration.objects.update(status=Registration.Status.CANCELLED)
-        self.assertEqual(self.client.post(self.url, {"phone": "0771234567"}, format="json").status_code, 404)
+        event, categories = priced_event()
+        adult = categories["Adult"]
+        registration = make_registration(event, adult, make_attendee(make_contact()))
+        self.assertEqual(int(registration.amount), 20)
 
-    def test_the_lookup_gives_away_no_contact_details(self):
-        """It takes only a phone number, so it must not return an address book."""
-        Registration.objects.update(email="private@example.com", medical_notes="asthma")
-        response = self.client.post(self.url, {"phone": "0771234567"}, format="json")
-        body = str(response.data)
-        self.assertNotIn("private@example.com", body)
-        self.assertNotIn("asthma", body)
+        price = event.pricing_periods.get().prices.get(category=adult)
+        price.amount = 35
+        price.save(update_fields=["amount"])
+
+        registration.refresh_from_db()
+        self.assertEqual(int(registration.amount), 20, "the recorded price moved")
+
+    def test_the_period_it_came_from_is_recorded(self):
+        from common.factories import make_attendee, make_contact, make_registration
+
+        event, categories = priced_event()
+        registration = make_registration(
+            event, categories["Child"], make_attendee(make_contact())
+        )
+        self.assertIsNotNone(registration.pricing_period)
+        self.assertEqual(registration.priced_on, timezone.localdate())
+
+
+class CustomFieldTests(ApiTestCase):
+    def test_the_key_is_derived_from_the_label(self):
+        event = make_event()
+        field = CustomField.objects.create(event=event, label="T-Shirt Size")
+        self.assertEqual(field.key, "t-shirt-size")
+
+    def test_choice_types_are_the_ones_that_take_options(self):
+        event = make_event()
+        choice = CustomField.objects.create(
+            event=event, label="Size", kind=CustomField.Kind.DROPDOWN
+        )
+        text = CustomField.objects.create(
+            event=event, label="Notes", kind=CustomField.Kind.LONG_TEXT
+        )
+        self.assertTrue(choice.takes_options)
+        self.assertFalse(text.takes_options)
+
+    def test_only_checkboxes_take_several_answers(self):
+        event = make_event()
+        boxes = CustomField.objects.create(
+            event=event, label="Meals", kind=CustomField.Kind.CHECKBOX
+        )
+        radio = CustomField.objects.create(
+            event=event, label="Meal", kind=CustomField.Kind.RADIO
+        )
+        self.assertTrue(boxes.takes_many)
+        self.assertFalse(radio.takes_many)
+
+    def test_two_events_can_use_the_same_field_key(self):
+        first = make_event(code="A26", name="A")
+        second = make_event(code="B26", name="B")
+        CustomField.objects.create(event=first, label="T-Shirt Size")
+        CustomField.objects.create(event=second, label="T-Shirt Size")
+        self.assertEqual(CustomField.objects.filter(key="t-shirt-size").count(), 2)
+
+
+class EventTests(ApiTestCase):
+    def test_the_code_is_stored_upper_case(self):
+        self.assertEqual(make_event(code="nyc26").code, "NYC26")
+
+    def test_the_slug_comes_from_the_name(self):
+        self.assertEqual(make_event(name="National Assembly 2026").slug, "national-assembly-2026")

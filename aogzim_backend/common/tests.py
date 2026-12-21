@@ -1,8 +1,8 @@
+import re
 from pathlib import Path
 from unittest.mock import patch
 
 from django.conf import settings
-
 from django.test import SimpleTestCase, override_settings
 from django.urls import reverse
 from rest_framework.throttling import ScopedRateThrottle
@@ -98,7 +98,11 @@ class EnvTemplateTests(SimpleTestCase):
     SECRET_KEYS = ("PASSWORD", "SECRET_KEY", "TOKEN", "API_KEY")
 
     # Values that are obviously an instruction rather than a credential.
-    PLACEHOLDERS = {"", "change-me", "changeme", "replace-me", "xxx"}
+    PLACEHOLDERS = {"", "change-me", "changeme", "replace-me", "xxx", "password"}
+
+    # A credential embedded in a connection string, which no key name reveals:
+    #   mysql://user:hunter2@localhost/db
+    URL_CREDENTIAL = re.compile(r"://[^:/@\s]+:([^@/\s]+)@")
 
     def filled_secrets(self, path):
         found = []
@@ -108,12 +112,53 @@ class EnvTemplateTests(SimpleTestCase):
                 continue
             key, _, value = line.partition("=")
             value = value.strip()
+
+            embedded = self.URL_CREDENTIAL.search(value)
+            if embedded and embedded.group(1).lower() not in self.PLACEHOLDERS:
+                found.append(f"{path.name}:{number} {key} (password inside the URL)")
+                continue
+
             if not any(marker in key.upper() for marker in self.SECRET_KEYS):
                 continue
             if value.lower() in self.PLACEHOLDERS:
                 continue
+            # A bare number is a duration or a port. AUTH_TOKEN_HOURS=12 carries
+            # the word TOKEN and is not a credential; nothing secret in this
+            # project is an integer.
+            if value.isdigit():
+                continue
             found.append(f"{path.name}:{number} {key}")
         return found
+
+    def test_a_password_inside_a_connection_url_is_caught(self):
+        """
+        The one secret no key name reveals. DATABASE_URL does not contain the
+        word PASSWORD, but it does contain the password.
+        """
+        import tempfile
+
+        with tempfile.TemporaryDirectory() as folder:
+            template = Path(folder) / ".env.bad.example"
+            template.write_text(
+                "DATABASE_URL=mysql://user:hunter2@localhost/db", encoding="utf-8"
+            )
+            self.assertEqual(len(self.filled_secrets(template)), 1)
+
+            template.write_text(
+                "DATABASE_URL=mysql://user:PASSWORD@localhost/db", encoding="utf-8"
+            )
+            self.assertEqual(self.filled_secrets(template), [])
+
+    def test_a_duration_is_not_mistaken_for_a_credential(self):
+        import tempfile
+
+        with tempfile.TemporaryDirectory() as folder:
+            template = Path(folder) / ".env.ok.example"
+            template.write_text("AUTH_TOKEN_HOURS=12", encoding="utf-8")
+            self.assertEqual(self.filled_secrets(template), [])
+
+            template.write_text("TWILIO_AUTH_TOKEN=abc123def", encoding="utf-8")
+            self.assertEqual(len(self.filled_secrets(template)), 1)
 
     def test_no_template_carries_a_real_secret(self):
         root = Path(settings.BASE_DIR)

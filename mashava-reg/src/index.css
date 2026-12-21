@@ -1,0 +1,736 @@
+@import "tailwindcss";
+
+/*
+  The design system, defined once.
+
+  Section 3 of the specification is specific about the look: a dark blue/teal
+  environment, orange as the single accent, bold uppercase page titles, compact
+  outlined inputs with the label inside the field and a leading icon. It is
+  equally specific about discipline — "orange is a signal, not a background" —
+  so `--color-primary` appears on primary actions, active states, brand marks
+  and money, and nowhere else.
+
+  Everything below is a token or a component class. Nothing here is a one-off:
+  a colour written into a component instead of taken from here is how a design
+  system becomes eight slightly different blues.
+*/
+
+@theme {
+  /* --- the palette, section 3.2 --------------------------------------- */
+  --color-bg: #233e4d;
+  --color-surface: #264454;
+  --color-surface-alt: #2a4b5c;
+  --color-primary: #fe862a;
+  --color-primary-hover: #ff963f;
+  --color-ink: #f5f5f5;
+  --color-muted: #9aaaba;
+  --color-line: #31566a;
+
+  /* Status colours. Chosen to sit on the dark ground rather than borrowed
+     from a light-theme palette, where green and red both vibrate. */
+  --color-good: #4ade80;
+  --color-warn: #fbbf24;
+  --color-bad: #f87171;
+
+  /* The church website's pairing, unchanged: Inter for text, Saira for
+     headings and the brand. Carrying it across is most of what makes the two
+     read as one organisation rather than two. */
+  /*
+    Chart colours, and why these exact values.
+
+    They are not picked by eye. Each was run through the data-visualisation
+    validator against the plot surface below — lightness band, chroma floor,
+    colour-vision-deficiency separation, normal-vision separation and contrast
+    — and these are what passed.
+
+    The plot area is deliberately *darker* than the card. On the card's own
+    #264454 no blue can clear 3:1 contrast while staying inside the dark-mode
+    lightness band, because the surface is itself a mid-blue. Recessing the
+    plot well gives the marks the room they need, and reads as a plot area
+    rather than a wash of colour on a panel.
+  */
+  --chart-surface: #1d3543;
+  --chart-count: #3987e5;
+  --chart-money: #d95926;
+  --chart-grid: #2c4d5f;
+
+  /* For genuinely ordered categories only — sizes, pricing periods. Never for
+     nominal ones: a darker-where-bigger bar double-encodes the length as hue
+     and says nothing the bar has not already said. */
+  --chart-step-1: #3d7fa0;
+  --chart-step-2: #5ba0c2;
+  --chart-step-3: #7dbfdd;
+  --chart-step-4: #a5dcf2;
+
+  /* Last year, beside this one. An *ordinal* pair, not two categories: same
+     hue, one lighter step, so the past visibly recedes behind the present
+     without becoming a second thing to identify. Both pairs pass the ordinal
+     checks against the plot surface — monotone lightness, a visible gap, and
+     the near end still clearing it. */
+  --chart-count-past: #7dbfdd;
+  --chart-money-past: #f0a882;
+
+  --font-sans: Inter, "Segoe UI", system-ui, -apple-system, sans-serif;
+  --font-heading: Saira, Inter, "Segoe UI", system-ui, sans-serif;
+
+  --radius-card: 0.875rem;
+}
+
+@layer base {
+  html {
+    background-color: var(--color-bg);
+    color-scheme: dark;
+    /* Installed as a PWA there is no browser chrome to rubber-band against,
+       and the overscroll bounce on iOS exposes the page behind the app. */
+    overscroll-behavior-y: none;
+  }
+
+  body {
+    margin: 0;
+    background-color: var(--color-bg);
+    color: var(--color-ink);
+    font-family: var(--font-sans);
+    -webkit-font-smoothing: antialiased;
+    /* Fixed elements must clear the home indicator and the notch when the
+       app is running standalone. `env()` is 0 everywhere else, so this costs
+       nothing in a browser tab. */
+    padding-bottom: env(safe-area-inset-bottom);
+  }
+
+  /* 16px is the threshold below which iOS Safari zooms the page on focus,
+     which then leaves the layout scrolled sideways. The design wants a
+     smaller field, so the size only drops once a pointer is present. */
+  @media (pointer: coarse) {
+    input,
+    select,
+    textarea {
+      font-size: 16px;
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    *,
+    *::before,
+    *::after {
+      animation-duration: 0.01ms !important;
+      animation-iteration-count: 1 !important;
+      transition-duration: 0.01ms !important;
+    }
+  }
+
+  /* The browser default is a light-blue box that erases the dark ground. */
+  input:-webkit-autofill,
+  input:-webkit-autofill:focus {
+    -webkit-text-fill-color: var(--color-ink);
+    -webkit-box-shadow: 0 0 0 1000px var(--color-surface-alt) inset;
+    caret-color: var(--color-ink);
+  }
+
+  ::selection {
+    background: rgba(254, 134, 42, 0.35);
+    background: color-mix(in srgb, var(--color-primary) 35%, transparent);
+  }
+}
+
+@layer components {
+  /*
+    Each colour blend below is written twice: an rgba() line, then the
+    color-mix() the design system actually wants.
+
+    color-mix arrived in Chrome 111. A share of the phones this is used on run
+    older Android WebViews, where the second declaration is invalid and simply
+    dropped — leaving the rgba fallback, which is the same colour. Without the
+    first line those phones would render an error notice with no background at
+    all, which is exactly the message that must not be missed.
+  */
+
+  /* --- typography, section 3.3 ---------------------------------------- */
+
+  /* Bold, uppercase, and tracked out a little: at weight 800 the capitals
+     otherwise crowd each other. */
+  .page-title {
+    font-family: var(--font-heading);
+    font-size: 1.5rem;
+    font-weight: 800;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    line-height: 1.15;
+  }
+
+  @media (min-width: 768px) {
+    .page-title {
+      font-size: 1.875rem;
+    }
+  }
+
+  .page-subtitle {
+    margin-top: 0.375rem;
+    font-size: 0.9375rem;
+    font-weight: 500;
+    color: var(--color-muted);
+  }
+
+  /* The dynamic half of a title — the event name in "ENROLLING FOR HARARE
+     2026". Because it is a token, changing the event changes no design. */
+  .dynamic {
+    color: var(--color-primary);
+  }
+
+  .section-title {
+    font-family: var(--font-heading);
+    font-size: 0.75rem;
+    font-weight: 700;
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+    color: var(--color-muted);
+  }
+
+  /*
+    The brand lockup, matched to the website's.
+
+    Same emblem, same wordmark, same orange-white-orange split across
+    "Assemblies of God" — so someone arriving from aogzim.org.zw recognises
+    where they are before reading a word of it.
+  */
+  .brand-text {
+    font-family: var(--font-heading);
+    font-weight: 700;
+    line-height: 1.15;
+    letter-spacing: 0.01em;
+  }
+
+  /* --- surfaces -------------------------------------------------------- */
+
+  .card {
+    background-color: var(--color-surface);
+    border: 1px solid var(--color-line);
+    border-radius: var(--radius-card);
+  }
+
+  .card-padded {
+    padding: 1.25rem;
+  }
+
+  /*
+    A stat tile, lifted slightly off the page.
+
+    A hairline of light along the top edge and a shadow beneath it — the same
+    trick a physical card does, and the cheapest way to make a grid of figures
+    read as objects rather than as table cells. The highlight is a gradient
+    border, not an extra element, so nothing here is in the accessibility tree.
+  */
+  .stat-tile {
+    position: relative;
+    overflow: hidden;
+    box-shadow: 0 1px 2px rgba(0, 0, 0, 0.18), 0 8px 20px -12px rgba(0, 0, 0, 0.45);
+  }
+
+  .stat-tile::before {
+    content: "";
+    position: absolute;
+    inset-inline: 0;
+    top: 0;
+    height: 1px;
+    background: linear-gradient(
+      90deg,
+      transparent,
+      rgba(255, 255, 255, 0.22),
+      transparent
+    );
+  }
+
+  @media (min-width: 768px) {
+    .card-padded {
+      padding: 1.75rem;
+    }
+  }
+
+  /* --- forms, section 3.4 ---------------------------------------------- */
+
+  /*
+    A compact outlined field with the label inside it and a leading icon.
+
+    The label sits above the input inside the same bordered box rather than
+    floating over it: a floating label that animates on focus looks consumer,
+    and this is an operations tool used all day.
+  */
+  .field {
+    display: block;
+    background-color: var(--color-surface-alt);
+    border: 1px solid var(--color-line);
+    border-radius: 0.625rem;
+    padding: 0.5rem 0.75rem;
+    transition: border-color 120ms ease, box-shadow 120ms ease;
+  }
+
+  .field:focus-within {
+    border-color: var(--color-primary);
+    box-shadow: 0 0 0 3px rgba(254, 134, 42, 0.18);
+    box-shadow: 0 0 0 3px color-mix(in srgb, var(--color-primary) 18%, transparent);
+  }
+
+  .field-invalid {
+    border-color: var(--color-bad);
+  }
+
+  .field-invalid:focus-within {
+    border-color: var(--color-bad);
+    box-shadow: 0 0 0 3px rgba(248, 113, 113, 0.18);
+    box-shadow: 0 0 0 3px color-mix(in srgb, var(--color-bad) 18%, transparent);
+  }
+
+  .field-label {
+    display: block;
+    font-size: 0.6875rem;
+    font-weight: 600;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: var(--color-muted);
+  }
+
+  .field-input {
+    width: 100%;
+    border: 0;
+    background: transparent;
+    padding: 0;
+    color: var(--color-ink);
+    font-size: 0.9375rem;
+    line-height: 1.5rem;
+    outline: none;
+  }
+
+  .field-input::placeholder {
+    color: rgba(154, 170, 186, 0.7);
+    color: color-mix(in srgb, var(--color-muted) 70%, transparent);
+  }
+
+  /* Native selects paint their own popup; forcing the colours keeps the
+     closed control on-theme without replacing it with a custom widget that
+     would lose keyboard behaviour. */
+  select.field-input option {
+    background-color: var(--color-surface);
+    color: var(--color-ink);
+  }
+
+  .field-error {
+    margin-top: 0.375rem;
+    font-size: 0.8125rem;
+    color: var(--color-bad);
+  }
+
+  /* --- buttons ---------------------------------------------------------- */
+
+  .btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.5rem;
+    border: 1px solid transparent;
+    border-radius: 0.625rem;
+    padding: 0.625rem 1.125rem;
+    font-size: 0.9375rem;
+    font-weight: 600;
+    line-height: 1.25rem;
+    cursor: pointer;
+    transition: background-color 120ms ease, border-color 120ms ease, opacity 120ms ease;
+  }
+
+  .btn:focus-visible {
+    outline: 2px solid var(--color-primary);
+    outline-offset: 2px;
+  }
+
+  .btn:disabled {
+    opacity: 0.55;
+    cursor: not-allowed;
+  }
+
+  .btn-primary {
+    background-color: var(--color-primary);
+    color: #1b2f3a;
+  }
+
+  .btn-primary:hover:not(:disabled) {
+    background-color: var(--color-primary-hover);
+  }
+
+  .btn-secondary {
+    background-color: transparent;
+    border-color: var(--color-line);
+    color: var(--color-ink);
+  }
+
+  .btn-secondary:hover:not(:disabled) {
+    background-color: var(--color-surface-alt);
+  }
+
+  .btn-quiet {
+    background: transparent;
+    color: var(--color-muted);
+    padding-inline: 0.5rem;
+  }
+
+  .btn-quiet:hover:not(:disabled) {
+    color: var(--color-ink);
+  }
+
+  /* --- feedback --------------------------------------------------------- */
+
+  .notice {
+    display: flex;
+    gap: 0.625rem;
+    border: 1px solid var(--color-line);
+    border-radius: 0.625rem;
+    padding: 0.75rem 0.875rem;
+    font-size: 0.875rem;
+    line-height: 1.4;
+  }
+
+  .notice-error {
+    border-color: rgba(248, 113, 113, 0.45);
+    border-color: color-mix(in srgb, var(--color-bad) 45%, var(--color-line));
+    background-color: rgba(248, 113, 113, 0.12);
+    background-color: color-mix(in srgb, var(--color-bad) 12%, transparent);
+    color: var(--color-ink);
+  }
+
+  .notice-good {
+    border-color: rgba(74, 222, 128, 0.4);
+    border-color: color-mix(in srgb, var(--color-good) 40%, var(--color-line));
+    background-color: rgba(74, 222, 128, 0.1);
+    background-color: color-mix(in srgb, var(--color-good) 10%, transparent);
+  }
+
+  .notice-info {
+    background-color: var(--color-surface-alt);
+    color: var(--color-muted);
+  }
+
+  /* --- status pills ------------------------------------------------------ */
+
+  .pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.3125rem;
+    border-radius: 999px;
+    padding: 0.1875rem 0.5625rem;
+    font-size: 0.6875rem;
+    font-weight: 700;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    white-space: nowrap;
+  }
+
+  .pill-good {
+    background-color: rgba(74, 222, 128, 0.16);
+    background-color: color-mix(in srgb, var(--color-good) 16%, transparent);
+    color: var(--color-good);
+  }
+
+  .pill-warn {
+    background-color: rgba(251, 191, 36, 0.16);
+    background-color: color-mix(in srgb, var(--color-warn) 16%, transparent);
+    color: var(--color-warn);
+  }
+
+  .pill-bad {
+    background-color: rgba(248, 113, 113, 0.16);
+    background-color: color-mix(in srgb, var(--color-bad) 16%, transparent);
+    color: var(--color-bad);
+  }
+
+  .pill-quiet {
+    background-color: var(--color-surface-alt);
+    color: var(--color-muted);
+  }
+
+  /* Permission codes are lower case and dotted. Shouting them in capitals
+     makes a list of them unreadable, and misrepresents what they are. */
+  .pill-code {
+    text-transform: none;
+    letter-spacing: 0;
+    font-family: ui-monospace, "Cascadia Mono", "Segoe UI Mono", monospace;
+    font-weight: 500;
+  }
+
+  /* --- navigation --------------------------------------------------------- */
+
+  .nav-link {
+    display: flex;
+    align-items: center;
+    gap: 0.625rem;
+    border-radius: 0.5rem;
+    padding: 0.5rem 0.75rem;
+    font-size: 0.9375rem;
+    font-weight: 500;
+    color: var(--color-muted);
+    transition: background-color 120ms ease, color 120ms ease;
+  }
+
+  .nav-link:hover {
+    background-color: var(--color-surface-alt);
+    color: var(--color-ink);
+  }
+
+  /* Active is one of the four things orange is for. */
+  .nav-link-active {
+    background-color: rgba(254, 134, 42, 0.14);
+    background-color: color-mix(in srgb, var(--color-primary) 14%, transparent);
+    color: var(--color-primary);
+  }
+
+  /*
+    Phone navigation is a bottom bar, not a hamburger.
+
+    Section 14.1 asks for a dashboard that is desktop-first but genuinely
+    responsive. On a phone held one-handed at a registration desk, a menu at
+    the top of the screen is the hardest place on the device to reach; the
+    thumb rests at the bottom. The same links become a sidebar from `lg` up.
+  */
+  .tab-bar {
+    position: fixed;
+    inset-inline: 0;
+    bottom: 0;
+    z-index: 30;
+    display: flex;
+    justify-content: space-around;
+    border-top: 1px solid var(--color-line);
+    background-color: var(--color-surface);
+    padding-bottom: env(safe-area-inset-bottom);
+  }
+
+  .tab-bar-item {
+    display: flex;
+    flex: 1 1 0;
+    flex-direction: column;
+    align-items: center;
+    gap: 0.125rem;
+    padding: 0.5rem 0.25rem 0.4375rem;
+    font-size: 0.6875rem;
+    font-weight: 600;
+    color: var(--color-muted);
+    /* 44px is the smallest reliable touch target. */
+    min-height: 3rem;
+  }
+
+  .tab-bar-item-active {
+    color: var(--color-primary);
+  }
+
+  /* --- tabs ------------------------------------------------------------- */
+
+  .tabs {
+    display: flex;
+    gap: 0.25rem;
+    border-bottom: 1px solid var(--color-line);
+    overflow-x: auto;
+    /* The row scrolls sideways on a narrow phone rather than wrapping into
+       two rows that push the content down. */
+    scrollbar-width: none;
+  }
+
+  .tabs::-webkit-scrollbar {
+    display: none;
+  }
+
+  .tab {
+    flex: 0 0 auto;
+    border-bottom: 2px solid transparent;
+    padding: 0.625rem 0.875rem;
+    font-size: 0.875rem;
+    font-weight: 600;
+    color: var(--color-muted);
+    white-space: nowrap;
+    cursor: pointer;
+    background: none;
+    border-top: 0;
+    border-inline: 0;
+  }
+
+  .tab:hover {
+    color: var(--color-ink);
+  }
+
+  .tab-active {
+    border-bottom-color: var(--color-primary);
+    color: var(--color-primary);
+  }
+
+  /* --- tables ------------------------------------------------------------ */
+
+  .table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 0.875rem;
+  }
+
+  .table th {
+    padding: 0.625rem 0.75rem;
+    text-align: left;
+    font-size: 0.6875rem;
+    font-weight: 700;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: var(--color-muted);
+    border-bottom: 1px solid var(--color-line);
+    white-space: nowrap;
+  }
+
+  .table td {
+    padding: 0.75rem;
+    border-bottom: 1px solid var(--color-line);
+    vertical-align: middle;
+  }
+
+  .table tr:last-child td {
+    border-bottom: 0;
+  }
+
+  /* Anything genuinely wide scrolls inside its own box. The page itself must
+     never scroll sideways — that is what breaks a layout on a phone. */
+  .scroll-x {
+    overflow-x: auto;
+  }
+
+  /* --- switch ------------------------------------------------------------ */
+
+  .switch {
+    position: relative;
+    display: inline-flex;
+    height: 1.5rem;
+    width: 2.75rem;
+    flex-shrink: 0;
+    align-items: center;
+    border-radius: 999px;
+    border: 1px solid var(--color-line);
+    background-color: var(--color-surface-alt);
+    cursor: pointer;
+    transition: background-color 140ms ease, border-color 140ms ease;
+  }
+
+  .switch-on {
+    background-color: var(--color-primary);
+    border-color: var(--color-primary);
+  }
+
+  .switch-knob {
+    position: absolute;
+    left: 0.1875rem;
+    height: 1rem;
+    width: 1rem;
+    border-radius: 999px;
+    background-color: var(--color-ink);
+    transition: transform 140ms ease;
+  }
+
+  .switch-on .switch-knob {
+    transform: translateX(1.1875rem);
+    background-color: #1b2f3a;
+  }
+
+  .switch:disabled {
+    opacity: 0.5;
+    cursor: not-allowed;
+  }
+
+  /* --- the save bar ------------------------------------------------------ */
+
+  /*
+    Save sits within thumb reach on a phone, and at the end of the form on a
+    laptop.
+
+    A long configuration form whose only save button is at the bottom means
+    scrolling the whole page after every edit. Sticking it to the viewport
+    fixes that, but a bare button stuck over the page collides with whatever
+    happens to be behind it — so this is a bar with its own surface, offset to
+    clear the tab bar underneath it.
+  */
+  .action-bar {
+    position: sticky;
+    bottom: calc(4rem + env(safe-area-inset-bottom));
+    z-index: 20;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 0.75rem;
+    border: 1px solid var(--color-line);
+    border-radius: 0.75rem;
+    background-color: var(--color-surface);
+    padding: 0.75rem;
+    box-shadow: 0 8px 24px rgba(9, 20, 27, 0.45);
+  }
+
+  /* From `lg` the tab bar is gone and the sidebar takes over, so the bar can
+     simply be the last row of the form. */
+  @media (min-width: 1024px) {
+    .action-bar {
+      position: static;
+      border: 0;
+      background: none;
+      padding: 0;
+      box-shadow: none;
+    }
+  }
+
+  /* --- loading ----------------------------------------------------------- */
+
+  .skeleton {
+    border-radius: 0.5rem;
+    background-color: var(--color-surface-alt);
+    animation: pulse 1.6s ease-in-out infinite;
+  }
+
+  @keyframes pulse {
+    0%,
+    100% {
+      opacity: 1;
+    }
+    50% {
+      opacity: 0.55;
+    }
+  }
+
+  /* --- overlays ---------------------------------------------------------- */
+
+  .backdrop {
+    position: fixed;
+    inset: 0;
+    z-index: 40;
+    display: flex;
+    align-items: flex-end;
+    justify-content: center;
+    background-color: rgba(9, 20, 27, 0.65);
+    padding: 0;
+  }
+
+  @media (min-width: 640px) {
+    .backdrop {
+      align-items: center;
+      padding: 1.5rem;
+    }
+  }
+
+  /* A sheet from the bottom on a phone, a centred dialog on anything larger.
+     Both are the same element; only the corners and the anchoring change. */
+  .sheet {
+    width: 100%;
+    max-height: 92vh;
+    overflow-y: auto;
+    border: 1px solid var(--color-line);
+    border-bottom: 0;
+    border-radius: 1rem 1rem 0 0;
+    background-color: var(--color-surface);
+    padding: 1.25rem;
+    padding-bottom: calc(1.25rem + env(safe-area-inset-bottom));
+  }
+
+  @media (min-width: 640px) {
+    .sheet {
+      max-width: 34rem;
+      border-bottom: 1px solid var(--color-line);
+      border-radius: var(--radius-card);
+      padding: 1.75rem;
+    }
+  }
+}

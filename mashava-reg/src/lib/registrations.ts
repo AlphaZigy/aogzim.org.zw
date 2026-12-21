@@ -1,0 +1,193 @@
+/**
+ * Registering, and looking a registration up.
+ *
+ * The write shape mirrors the specification's model rather than the form: one
+ * contact, several attendees, each with their own category and answers. That
+ * is what lets a parent register three children in one submission — the case
+ * section 4.2 says the whole system exists to handle.
+ */
+
+import { useMutation, useQuery } from '@tanstack/react-query'
+import { api, ApiError } from './api'
+
+/* ------------------------------------------------------------------ types -- */
+
+export type Assembly = { id: number; name: string; town: string }
+export type Region = { id: number; name: string; code: string; assemblies: Assembly[] }
+
+export type AttendeeInput = {
+  full_name: string
+  gender: string
+  category: number | ''
+  region: number | ''
+  assembly: number | ''
+  phone: string
+  answers: Record<string, string | string[]>
+}
+
+export type RegisterInput = {
+  contact: { full_name: string; phone: string; email: string }
+  attendees: AttendeeInput[]
+  acknowledge_duplicates?: boolean
+  website?: string
+}
+
+export type RegistrationRow = {
+  reference: string
+  attendee_name: string
+  contact_name: string
+  contact_phone: string
+  event_name: string
+  event_slug: string
+  category_name: string
+  region_name: string
+  assembly_name: string
+  status: 'pending' | 'confirmed' | 'cancelled'
+  status_display: string
+  payment_status: 'not_required' | 'pending' | 'paid' | 'failed' | 'refunded'
+  payment_status_display: string
+  amount: string
+  currency: string
+  created_at: string
+  answers: Array<{ field_key: string; field_label: string; value: string }>
+}
+
+export type Confirmation = {
+  contact: { full_name: string; phone: string; email: string }
+  registrations: RegistrationRow[]
+  total: string
+  currency: string
+  payment_required: boolean
+  detail: string
+}
+
+export type Duplicate = {
+  name: string
+  reference: string
+  category: string
+  registered_on: string
+}
+
+export type OrganiserRegistration = RegistrationRow & {
+  id: number
+  source: 'self' | 'organiser' | 'import'
+  created_by_name: string
+  notes: string
+  cancel_reason: string
+}
+
+/* ------------------------------------------------------------------ hooks -- */
+
+export function useRegions() {
+  return useQuery({
+    queryKey: ['org', 'regions'],
+    queryFn: () => api<Region[]>('/org/regions/'),
+    // Reference data that changes a few times a year. Refetching it on every
+    // form open would be a round trip for nothing on a slow connection.
+    staleTime: 60 * 60 * 1000,
+  })
+}
+
+export function useRegister(slug: string) {
+  return useMutation({
+    mutationFn: (body: RegisterInput) =>
+      api<Confirmation>(`/events/public/${slug}/register/`, { method: 'POST', body }),
+  })
+}
+
+export function useOrganiserRegister(eventId: number) {
+  return useMutation({
+    mutationFn: (body: RegisterInput) =>
+      api<Confirmation>(`/events/${eventId}/registrations/`, { method: 'POST', body }),
+  })
+}
+
+export function useStatusLookup() {
+  return useMutation({
+    mutationFn: (phone: string) =>
+      api<{ count: number; registrations: RegistrationRow[] }>('/registrations/status/', {
+        method: 'POST',
+        body: { phone },
+      }),
+  })
+}
+
+export type RegistrationQuery = {
+  q?: string
+  status?: string
+  payment_status?: string
+  limit?: number
+  offset?: number
+}
+
+export function useEventRegistrations(eventId: number, query: RegistrationQuery) {
+  const search = new URLSearchParams()
+  for (const [key, value] of Object.entries(query)) {
+    if (value !== '' && value !== undefined) search.set(key, String(value))
+  }
+
+  return useQuery({
+    queryKey: ['registrations', eventId, search.toString()],
+    queryFn: () =>
+      api<{ count: number; limit: number; offset: number; results: OrganiserRegistration[] }>(
+        `/events/${eventId}/registrations/?${search.toString()}`,
+      ),
+    enabled: Number.isFinite(eventId) && eventId > 0,
+  })
+}
+
+export function useCancelRegistration() {
+  return useMutation({
+    mutationFn: ({ reference, reason }: { reference: string; reason: string }) =>
+      api<OrganiserRegistration>(`/registrations/${reference}/cancel/`, {
+        method: 'POST',
+        body: { reason },
+      }),
+  })
+}
+
+/* ------------------------------------------------------------------ errors -- */
+
+/**
+ * The duplicates a 409 carried, or null if it was some other refusal.
+ *
+ * Section 8.4 makes this a warning rather than a rejection, so the caller
+ * shows the matches and offers to continue rather than treating it as failure.
+ */
+export function duplicatesFrom(error: unknown): Duplicate[] | null {
+  if (!(error instanceof ApiError) || error.code !== 'duplicate') return null
+  const body = error.payload as { duplicates?: Duplicate[] } | null
+  return body?.duplicates ?? []
+}
+
+/**
+ * True when the event itself refused — closed, full, or unpriced.
+ *
+ * Distinct from a duplicate warning, which is also a 409 but means "are you
+ * sure?" rather than "no".
+ */
+export function isRefusal(error: unknown) {
+  return error instanceof ApiError && error.status === 409 && error.code !== 'duplicate'
+}
+
+/**
+ * Server field errors, remapped onto the form's own paths.
+ *
+ * The API reports an answer problem as `attendees.0.t-shirt-size`, because on
+ * its side the answers are a flat map per attendee. The form nests them under
+ * `answers`, so without this the message would have nowhere to appear and the
+ * person would see a submission that failed silently.
+ */
+export function formErrors(error: unknown, fieldKeys: string[]): Array<[string, string]> {
+  if (!(error instanceof ApiError)) return []
+
+  return Object.entries(error.fieldErrors).map(([path, message]) => {
+    const match = /^attendees\.(\d+)\.(.+)$/.exec(path)
+    if (!match) return [path, message] as [string, string]
+
+    const [, index, rest] = match
+    return fieldKeys.includes(rest)
+      ? ([`attendees.${index}.answers.${rest}`, message] as [string, string])
+      : ([`attendees.${index}.${rest}`, message] as [string, string])
+  })
+}

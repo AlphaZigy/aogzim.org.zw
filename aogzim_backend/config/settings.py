@@ -6,6 +6,7 @@ environment, so the same code deploys unchanged. Copy `.env.example` to `.env`
 and fill it in; `.env` is never committed.
 """
 
+import sys
 from pathlib import Path
 
 import environ
@@ -58,9 +59,22 @@ INSTALLED_APPS = [
     # so Django finds its shared management commands.
     "common",
     "hymnal",
-    "events",
     "messaging",
+    # Mashava Ultra-REG. Ordered the way they depend on each other: identity
+    # first, then the church structure everything is reported against, then
+    # events and the people registering for them.
+    "accounts",
+    "org",
+    "events",
+    "registrations",
+    "payments",
+    "audit",
 ]
+
+# Email is the credential; there is no username to invent or forget. This can
+# only be set on an empty database, which is why it was settled before the
+# event module's first migration.
+AUTH_USER_MODEL = "accounts.User"
 
 MIDDLEWARE = [
     "django.middleware.security.SecurityMiddleware",
@@ -103,6 +117,25 @@ DATABASES = {
     )
 }
 
+if DATABASES["default"]["ENGINE"].endswith("mysql"):
+    # cPanel's MySQL defaults are not what this project assumes.
+    #
+    # utf8mb4 because utf8 in MySQL is three bytes and cannot store an emoji —
+    # which people put in names and notes, and which would otherwise raise at
+    # the moment someone registers rather than when the column was created.
+    #
+    # STRICT_TRANS_TABLES because without it MySQL truncates oversized values
+    # and turns an invalid date into 0000-00-00 with a warning nobody reads.
+    # Silent data loss is worse than a failed save.
+    DATABASES["default"].setdefault("OPTIONS", {})
+    DATABASES["default"]["OPTIONS"].update(
+        {
+            "charset": "utf8mb4",
+            "init_command": "SET sql_mode='STRICT_TRANS_TABLES'",
+        }
+    )
+    DATABASES["default"].setdefault("CONN_MAX_AGE", 60)
+
 
 AUTH_PASSWORD_VALIDATORS = [
     {"NAME": "django.contrib.auth.password_validation.UserAttributeSimilarityValidator"},
@@ -120,11 +153,15 @@ USE_TZ = True
 
 # Static files — WhiteNoise serves the admin's own CSS in production, so the
 # admin works without any web-server configuration beyond the WSGI mount.
+#
+# The storage backend is ours only to soften what happens when `collectstatic`
+# has not run: unhashed URLs and an unstyled admin, rather than a 500 on every
+# admin page. See config/storage.py.
 STATIC_URL = "static/"
 STATIC_ROOT = BASE_DIR / "staticfiles"
 STORAGES = {
     "default": {"BACKEND": "django.core.files.storage.FileSystemStorage"},
-    "staticfiles": {"BACKEND": "whitenoise.storage.CompressedManifestStaticFilesStorage"},
+    "staticfiles": {"BACKEND": "config.storage.ForgivingManifestStaticFilesStorage"},
 }
 
 MEDIA_URL = "media/"
@@ -146,6 +183,11 @@ URL_PREFIX = f"{URL_PREFIX}/" if URL_PREFIX else ""
 
 
 REST_FRAMEWORK = {
+    # Bearer tokens issued after 2FA. Session authentication is deliberately
+    # absent: the portal is a separate origin from the Django admin, and
+    # accepting the admin's session cookie there would make every API endpoint
+    # reachable by cross-site request from a logged-in administrator's browser.
+    "DEFAULT_AUTHENTICATION_CLASSES": ["accounts.api.TokenAuthentication"],
     "DEFAULT_PERMISSION_CLASSES": ["rest_framework.permissions.AllowAny"],
     "DEFAULT_THROTTLE_CLASSES": ["rest_framework.throttling.ScopedRateThrottle"],
     "DEFAULT_THROTTLE_RATES": {
@@ -153,6 +195,19 @@ REST_FRAMEWORK = {
         # one phone connection, tight enough that a script gets bored.
         "submit": "20/hour",
         "lookup": "60/hour",
+        # Sign-in. Six digits is 1,000,000 guesses; this plus the five-attempt
+        # limit on each challenge is what keeps that out of reach.
+        #
+        # Three buckets rather than one, because these are keyed by IP and a
+        # church office or a registration desk is a dozen people behind a
+        # single address. Sharing one allowance meant a couple of mistyped
+        # codes could leave a colleague unable to reach the login form at all.
+        "auth": "12/hour",
+        # Five attempts per challenge, and a chain may run to four challenges.
+        "auth-verify": "24/hour",
+        # Below MAX_RESENDS times the login allowance on purpose: the per-chain
+        # ceiling is the real limit, this only stops a script hammering it.
+        "auth-resend": "8/hour",
     },
     "DEFAULT_RENDERER_CLASSES": ["rest_framework.renderers.JSONRenderer"]
     + (["rest_framework.renderers.BrowsableAPIRenderer"] if DEBUG else []),
@@ -221,10 +276,83 @@ EMAIL_REPLY_TO = {
 SITE_URL = env("SITE_URL").rstrip("/")
 PLAY_TESTING_URL = env("PLAY_TESTING_URL")
 
+# Whether signing up as a tester sends the invitation straight away, by email
+# and WhatsApp, instead of waiting for somebody to run the admin action.
+#
+# On by default because the alternative is a tester who volunteered on Friday
+# evening hearing nothing until Monday. The switch exists for the case where
+# the tester list has to be curated by hand — a limited number of Play slots,
+# say — and for turning the sending off while testing something else.
+AUTO_INVITE_TESTERS = env.bool("AUTO_INVITE_TESTERS", default=True)
+
+# Run deferred work on the request thread instead of a background one.
+#
+# Forced on under `manage.py test`: a test that starts a thread and then has to
+# sleep and hope is a test that passes on a fast machine and fails on a slow
+# one. Never set this in production — it puts an SMTP handshake and a Twilio
+# call back on the critical path of a form submission.
+BACKGROUND_TASKS_INLINE = env.bool(
+    "BACKGROUND_TASKS_INLINE", default=False
+) or ("test" in sys.argv)
+
 
 # The SQLite database that `npm run content:build` produces in the hymnal app.
 # `import_hymns` reads it so the website never re-implements the verse parser.
 HYMNAL_DB_PATH = env("HYMNAL_DB_PATH")
+
+
+# ------------------------------------------------- organiser sign-in ----
+
+# How long an emailed 2FA code is good for. Long enough to fetch a phone from
+# another room, short enough that a code left open in a mailbox goes stale.
+TWO_FACTOR_CODE_MINUTES = env.int("TWO_FACTOR_CODE_MINUTES", default=10)
+
+# How long one sign-in may keep asking for fresh codes, in minutes, counted
+# from the moment the password was entered.
+#
+# An expired code has to be replaceable — otherwise the only way out is to type
+# the password again. But a challenge id that could be exchanged for a new code
+# indefinitely would be a password-free way back into the mailbox, so the chain
+# gets a deadline as well as a count (LoginChallenge.MAX_RESENDS).
+TWO_FACTOR_CHAIN_MINUTES = env.int("TWO_FACTOR_CHAIN_MINUTES", default=30)
+
+# How long a browser stays trusted after passing the second factor, in days.
+#
+# The password is still required on every sign-in; this is only how long the
+# emailed *code* is skipped on a device that has already proved itself. Rolling
+# — each sign-in pushes it out again — so a daily user is never re-challenged
+# and a laptop untouched for a month is.
+#
+# Set it to 0 to require a code every single time.
+TRUSTED_DEVICE_DAYS = env.int("TRUSTED_DEVICE_DAYS", default=30)
+
+# How long a signed-in session lasts before the password is asked for again.
+# A working day, so an organiser at a registration desk is not signed out
+# mid-queue, and an unattended laptop is not signed in tomorrow.
+AUTH_TOKEN_HOURS = env.int("AUTH_TOKEN_HOURS", default=12)
+
+
+# ------------------------------------------------------------ payments ----
+
+# Paynow — EcoCash, OneMoney, ZIPIT and cards, which between them is what
+# members in Zimbabwe actually have.
+#
+# Leave the credentials empty and online payment simply reports that it is not
+# set up; registration, cash and everything else carry on working.
+PAYNOW_INTEGRATION_ID = env("PAYNOW_INTEGRATION_ID", default="")
+PAYNOW_INTEGRATION_KEY = env("PAYNOW_INTEGRATION_KEY", default="")
+
+# Where Paynow sends the member back to, and where it posts the result.
+#
+# The result URL is the one that matters: it is how a payment settles when the
+# member closes the browser, and it must be reachable from the internet. The
+# return URL is a convenience for the person.
+PAYNOW_RETURN_URL = env(
+    "PAYNOW_RETURN_URL", default="https://events.aogzim.org.zw/pay/return"
+)
+PAYNOW_RESULT_URL = env(
+    "PAYNOW_RESULT_URL", default="https://api.aogzim.org.zw/payments/webhook/paynow/"
+)
 
 
 # ----------------------------------------------------------- WhatsApp ----
@@ -293,3 +421,78 @@ if not DEBUG:
     SECURE_CONTENT_TYPE_NOSNIFF = True
     X_FRAME_OPTIONS = "DENY"
     CSRF_TRUSTED_ORIGINS = [f"https://{host}" for host in ALLOWED_HOSTS if host and "*" not in host]
+
+
+# ---------------------------------------------------------- logging ----
+
+# Where a 500 goes.
+#
+# Django's default configuration sends unhandled exceptions to `mail_admins`
+# and nowhere else, and `ADMINS` is empty — so on the live site a crash
+# produced a bare "Server Error (500)" page and left no trace anywhere. The
+# traceback was being written to a handler with no recipients.
+#
+# stderr is the one destination that always works here: Passenger captures it
+# into `stderr.log` in the app root, so `tail` on that file is enough to read a
+# crash. A rotating file is added on top when `LOG_DIR` is writable, because
+# stderr.log is truncated on restart and a crash often prompts one.
+
+LOG_LEVEL = env("LOG_LEVEL", default="INFO")
+
+LOGGING = {
+    "version": 1,
+    "disable_existing_loggers": False,
+    "formatters": {
+        "detailed": {
+            "format": "{asctime} {levelname} {name} {message}",
+            "style": "{",
+        },
+    },
+    "handlers": {
+        "stderr": {
+            "class": "logging.StreamHandler",
+            "formatter": "detailed",
+        },
+    },
+    "loggers": {
+        # The traceback for any unhandled exception in a view.
+        "django.request": {
+            "handlers": ["stderr"],
+            "level": "ERROR",
+            "propagate": False,
+        },
+        "django": {"handlers": ["stderr"], "level": LOG_LEVEL},
+        # This project's own modules, which log sign-in failures and delivery
+        # problems worth seeing in the same place.
+        "accounts": {"handlers": ["stderr"], "level": LOG_LEVEL, "propagate": False},
+        "events": {"handlers": ["stderr"], "level": LOG_LEVEL, "propagate": False},
+        "payments": {"handlers": ["stderr"], "level": LOG_LEVEL, "propagate": False},
+        "registrations": {"handlers": ["stderr"], "level": LOG_LEVEL, "propagate": False},
+        "messaging": {"handlers": ["stderr"], "level": LOG_LEVEL, "propagate": False},
+        "hymnal": {"handlers": ["stderr"], "level": LOG_LEVEL, "propagate": False},
+        "common": {"handlers": ["stderr"], "level": LOG_LEVEL, "propagate": False},
+    },
+}
+
+# The file half, added only if it can actually be written. A logging handler
+# that cannot open its file raises during setup and takes the whole site down —
+# which would be a poor way to improve error reporting.
+_log_dir = env("LOG_DIR", default=str(BASE_DIR / "logs"))
+try:
+    Path(_log_dir).mkdir(parents=True, exist_ok=True)
+    _probe = Path(_log_dir) / ".write-test"
+    _probe.touch()
+    _probe.unlink()
+except OSError:
+    pass
+else:
+    LOGGING["handlers"]["file"] = {
+        "class": "logging.handlers.RotatingFileHandler",
+        "filename": str(Path(_log_dir) / "django.log"),
+        "maxBytes": 5 * 1024 * 1024,
+        "backupCount": 3,
+        "formatter": "detailed",
+        "encoding": "utf-8",
+    }
+    for _logger in LOGGING["loggers"].values():
+        _logger["handlers"].append("file")

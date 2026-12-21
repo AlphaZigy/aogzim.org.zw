@@ -8,10 +8,7 @@ import Home from './pages/Home'
 import Ministries from './pages/Ministries'
 import NotFound from './pages/NotFound'
 import Sitemap from './pages/Sitemap'
-import EventDetail from './pages/events/EventDetail'
-import EventList from './pages/events/EventList'
-import Register from './pages/events/Register'
-import StatusCheck from './pages/events/StatusCheck'
+import EventsRedirect from './pages/events/EventsRedirect'
 import Corrections from './pages/hymnal/Corrections'
 import HymnCorrect from './pages/hymnal/HymnCorrect'
 import HymnalHome from './pages/hymnal/HymnalHome'
@@ -51,12 +48,10 @@ export default function App() {
             path="/hymnal/corrections/:collection/:number"
             element={<HymnCorrect />} />
 
-          {/* Events. `status` is declared before `:slug` so it is never read
-              as the slug of an event called "status". */}
-          <Route path="/events" element={<EventList />} />
-          <Route path="/events/status" element={<StatusCheck />} />
-          <Route path="/events/:slug" element={<EventDetail />} />
-          <Route path="/events/:slug/register" element={<Register />} />
+          {/* Events live on their own deployment now. Anything under
+              /events is forwarded there with its path intact, so an old
+              bookmark or a printed URL still reaches the right page. */}
+          <Route path="/events/*" element={<EventsRedirect />} />
 
           {Object.entries(LEGACY_REDIRECTS).map(([from, to]) => (
             <Route key={from} path={from} element={<Navigate to={to} replace />} />
