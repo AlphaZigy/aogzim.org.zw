@@ -17,13 +17,13 @@ export default defineConfig({
       // family's details must not have the page reload underneath them; the
       // banner in UpdatePrompt.tsx lets them finish first.
       registerType: 'prompt',
-      includeAssets: ['favicon.ico', 'apple-touch-icon.png'],
+      includeAssets: ['favicon.ico', 'favicon.svg', 'apple-touch-icon.png'],
       manifest: {
-        // Named for the church, not the project. On a home screen "Ultra-REG"
-        // tells a member nothing; the emblem and "AOG Events" tell them
-        // everything.
-        name: 'Assemblies of God Zimbabwe — Event Registration',
-        short_name: 'AOG Events',
+        // The home-screen label sits under the MU icon, so it says what the
+        // icon says; the full name keeps the church in it for install prompts
+        // and app lists.
+        name: 'Mashava Ultra — Assemblies of God Zimbabwe',
+        short_name: 'Mashava Ultra',
         description:
           'Register for Assemblies of God Zimbabwe conventions, camps and gatherings — and manage them.',
         id: '/',
