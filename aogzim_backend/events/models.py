@@ -113,6 +113,13 @@ class Event(models.Model):
     )
     currency = models.CharField(max_length=3, default="USD")
 
+    # --- programme ---------------------------------------------------------
+    programme_published = models.BooleanField(
+        default=False,
+        help_text="Show the programme on the public event page. Off while it "
+        "is still being planned.",
+    )
+
     created_by = models.ForeignKey(
         settings.AUTH_USER_MODEL,
         on_delete=models.SET_NULL,

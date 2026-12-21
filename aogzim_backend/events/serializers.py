@@ -560,6 +560,7 @@ class PublicEventDetailSerializer(PublicEventSerializer):
             "current_period",
             "contact_phone",
             "contact_email",
+            "programme_published",
         ]
 
     def get_custom_fields(self, event):

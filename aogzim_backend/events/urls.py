@@ -9,6 +9,7 @@ also makes the split obvious in a log.
 from django.urls import include, path
 
 from payments import views as payment_views
+from programme import views as programme_views
 from registrations import views as registration_views
 
 from . import views
@@ -38,6 +39,14 @@ urlpatterns = [
     path("<int:event_id>/", include("checkin.urls")),
     # The event's books: collections, donations, budget and payouts.
     path("<int:event_id>/", include("finance.urls")),
+    # Storeroom, equipment and meals; programme, tasks and minutes.
+    path("<int:event_id>/", include("logistics.urls")),
+    path("<int:event_id>/", include("programme.urls")),
+    path(
+        "public/<slug:slug>/programme/",
+        programme_views.PublicProgramme.as_view(),
+        name="public-programme",
+    ),
     path(
         "<int:event_id>/registrations/",
         registration_views.EventRegistrations.as_view(),

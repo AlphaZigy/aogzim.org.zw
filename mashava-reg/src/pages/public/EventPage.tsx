@@ -9,9 +9,10 @@
  */
 
 import { Link, useParams } from 'react-router-dom'
-import { CalendarDays, Mail, MapPin, Phone, Users } from 'lucide-react'
+import { CalendarClock, CalendarDays, Mail, MapPin, Phone, Users } from 'lucide-react'
 
 import { dateRange, money, usePublicEvent } from '../../lib/events'
+import { formatDay, usePublicProgramme, type Session } from '../../lib/operations'
 import { Card, Notice, PageTitle, Pill, Skeleton } from '../../components/ui'
 import PublicShell from '../../components/PublicShell'
 
@@ -113,6 +114,8 @@ export default function EventPage() {
               </div>
             </Card>
           ) : null}
+
+          {event.programme_published ? <ProgrammeSection slug={event.slug} /> : null}
         </div>
 
         <Card className="lg:sticky lg:top-6">
@@ -174,6 +177,57 @@ export default function EventPage() {
         </Card>
       </div>
     </PublicShell>
+  )
+}
+
+/** The published running order, day by day. Team notes never reach here. */
+function ProgrammeSection({ slug }: { slug: string }) {
+  const { data, isPending, isError } = usePublicProgramme(slug, true)
+  if (isPending) return <Skeleton className="h-40" />
+  if (isError || data.sessions.length === 0) return null
+
+  const days = new Map<string, Session[]>()
+  for (const session of data.sessions) days.set(session.day, [...(days.get(session.day) ?? []), session])
+
+  return (
+    <section aria-labelledby="programme-heading" className="space-y-3">
+      <h2 id="programme-heading" className="flex items-center gap-2 text-lg font-bold">
+        <CalendarClock size={18} aria-hidden />
+        Programme
+      </h2>
+      {[...days.entries()].map(([day, sessions]) => (
+        <Card key={day}>
+          <p className="section-title">{formatDay(day)}</p>
+          <ol className="mt-3 space-y-4">
+            {sessions.map((session) => (
+              <li key={session.id}>
+                <p className="font-semibold">
+                  <span className="tabular-nums text-primary">
+                    {session.starts_at}
+                    {session.ends_at ? `–${session.ends_at}` : ''}
+                  </span>{' '}
+                  {session.title}
+                </p>
+                {session.venue ? <p className="text-[0.8125rem] text-muted">{session.venue}</p> : null}
+                {session.slots.length ? (
+                  <dl className="mt-1.5 space-y-0.5 text-sm">
+                    {session.slots.map((slot, index) => (
+                      <div key={slot.id ?? index} className="flex gap-2">
+                        <dt className="w-36 shrink-0 text-muted">{slot.role}</dt>
+                        <dd>
+                          {slot.person || 'To be confirmed'}
+                          {slot.region_name ? <span className="text-muted"> · {slot.region_name}</span> : null}
+                        </dd>
+                      </div>
+                    ))}
+                  </dl>
+                ) : null}
+              </li>
+            ))}
+          </ol>
+        </Card>
+      ))}
+    </section>
   )
 }
 

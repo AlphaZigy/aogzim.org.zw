@@ -13,6 +13,7 @@ system enforces is visible in one place and can be granted deliberately.
 
 EVENTS = "Events & Registration"
 FINANCE = "Payments & Finance"
+OPERATIONS = "Logistics & Programme"
 ADMIN = "Admin & Configuration"
 
 # (code, label, group, event_scoped)
@@ -53,6 +54,12 @@ CATALOGUE = [
     ("finance.budget", "Plan budget lines", FINANCE, True),
     ("finance.approve", "Approve budget lines and verify collections", FINANCE, True),
     ("finance.pay", "Record payments to suppliers", FINANCE, True),
+    # --- running the event ------------------------------------------------
+    ("logistics.view", "See the storeroom, equipment and meals", OPERATIONS, True),
+    ("logistics.manage", "Run the storeroom, equipment and meals", OPERATIONS, True),
+    ("programme.view", "See the programme, tasks and minutes", OPERATIONS, True),
+    ("programme.manage", "Plan the programme and keep minutes", OPERATIONS, True),
+    ("tasks.manage", "Assign and track the team's tasks", OPERATIONS, True),
     # --- administration and configuration ----------------------------------
     ("users.view", "View users", ADMIN, False),
     ("users.create", "Create users", ADMIN, False),
@@ -73,6 +80,12 @@ EVENT_SCOPED = {code for code, _label, _group, scoped in CATALOGUE if scoped}
 
 # Read-only view of one event: the floor every event role stands on.
 _SEE_EVENT = ["events.view", "registrations.view"]
+
+# Running the event day to day: stores, equipment, meals, programme, tasks.
+_OPERATIONS = [
+    "logistics.view", "logistics.manage",
+    "programme.view", "programme.manage", "tasks.manage",
+]
 
 # Everything about an event's books, for the treasurers.
 _BOOKS = ["finance.view", "finance.record", "finance.budget", "finance.approve", "finance.pay"]
@@ -118,6 +131,7 @@ DEFAULT_ROLES = [
             "reports.view", "reports.export",
             "checkin.scan", "checkin.view",
             "finance.view", "finance.record", "finance.budget",
+            *_OPERATIONS,
             "users.view", "users.create",
         ],
     },
@@ -135,6 +149,7 @@ DEFAULT_ROLES = [
             "payments.view", "payments.verify", "payments.refund",
             "reports.view", "reports.financial", "reports.export",
             *_BOOKS,
+            "logistics.view",
         ],
     },
     # --- event roles -------------------------------------------------------
@@ -157,6 +172,39 @@ DEFAULT_ROLES = [
             "reports.view", "reports.export",
             "checkin.scan", "checkin.view",
             "finance.view", "finance.record", "finance.budget",
+            *_OPERATIONS,
+        ],
+    },
+    {
+        "slug": "logistics",
+        "name": "Logistics",
+        "description": (
+            "Runs the storeroom, the kitchen's stock and meals, and the "
+            "equipment — sound, tents, chairs, power. Proposes what needs "
+            "buying; does not approve or pay."
+        ),
+        "kind": "event",
+        "all_events": False,
+        "permissions": [
+            *_SEE_EVENT,
+            "logistics.view", "logistics.manage",
+            "programme.view",
+            "finance.view", "finance.budget",
+        ],
+    },
+    {
+        "slug": "secretary",
+        "name": "Secretary / Programme",
+        "description": (
+            "Plans the programme, keeps the minutes and follows up the team's "
+            "tasks."
+        ),
+        "kind": "event",
+        "all_events": False,
+        "permissions": [
+            *_SEE_EVENT,
+            "programme.view", "programme.manage", "tasks.manage",
+            "logistics.view",
         ],
     },
     {
@@ -175,6 +223,7 @@ DEFAULT_ROLES = [
             "registrations.create", "registrations.update",
             "payments.record_cash",
             "reports.view",
+            "programme.view",
         ],
     },
     {
@@ -192,6 +241,7 @@ DEFAULT_ROLES = [
             "registrations.create", "registrations.update",
             "payments.record_cash",
             "checkin.scan",
+            "programme.view",
         ],
     },
     {
@@ -208,6 +258,7 @@ DEFAULT_ROLES = [
             "payments.view", "payments.record_cash", "payments.verify",
             "reports.view", "reports.financial", "reports.export",
             *_BOOKS,
+            "logistics.view", "programme.view",
         ],
     },
     {
@@ -216,7 +267,10 @@ DEFAULT_ROLES = [
         "description": "Sees one event's statistics and exports permitted reports. Nothing else.",
         "kind": "event",
         "all_events": False,
-        "permissions": [*_SEE_EVENT, "reports.view", "reports.export", "checkin.view"],
+        "permissions": [
+            *_SEE_EVENT, "reports.view", "reports.export", "checkin.view",
+            "logistics.view", "programme.view",
+        ],
     },
     {
         "slug": "gate",
@@ -228,6 +282,6 @@ DEFAULT_ROLES = [
         ),
         "kind": "event",
         "all_events": False,
-        "permissions": [*_SEE_EVENT, "checkin.scan", "checkin.view"],
+        "permissions": [*_SEE_EVENT, "checkin.scan", "checkin.view", "programme.view"],
     },
 ]

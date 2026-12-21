@@ -166,6 +166,8 @@ export type PublicEventDetail = PublicEvent & {
   current_period: string | null
   contact_phone: string
   contact_email: string
+  /** The team has published the programme; fetch it for the page. */
+  programme_published: boolean
 }
 
 /* ------------------------------------------------------------------- keys -- */

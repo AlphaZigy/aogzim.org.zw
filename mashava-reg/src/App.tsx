@@ -73,6 +73,8 @@ const BooksPicker = lazy(() =>
   import('./pages/manage/books/Books').then((module) => ({ default: module.BooksPicker })),
 )
 const Badges = lazy(() => import('./pages/manage/Badges'))
+const Logistics = lazy(() => import('./pages/manage/logistics/Logistics'))
+const Programme = lazy(() => import('./pages/manage/programme/Programme'))
 
 export default function App() {
   return (
@@ -193,6 +195,22 @@ export default function App() {
                 element={
                   <Guarded permission="finance.view">
                     <Books />
+                  </Guarded>
+                }
+              />
+              <Route
+                path="events/:id/logistics"
+                element={
+                  <Guarded permission="logistics.view">
+                    <Logistics />
+                  </Guarded>
+                }
+              />
+              <Route
+                path="events/:id/programme"
+                element={
+                  <Guarded permission="programme.view">
+                    <Programme />
                   </Guarded>
                 }
               />

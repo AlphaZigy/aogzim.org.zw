@@ -16,11 +16,13 @@ import { Link, useParams } from 'react-router-dom'
 import {
   BarChart3,
   BookOpen,
+  CalendarClock,
   CalendarDays,
   ChevronLeft,
   ClipboardList,
   HelpCircle,
   IdCard,
+  Package,
   ScanLine,
   Tag,
   UserCheck,
@@ -138,6 +140,18 @@ export default function EventEditor() {
             <Link to={`/manage/events/${event.id}/check-in`} className="btn btn-secondary">
               <ScanLine size={16} aria-hidden />
               Check-in
+            </Link>
+          ) : null}
+          {can('programme.view') ? (
+            <Link to={`/manage/events/${event.id}/programme`} className="btn btn-secondary">
+              <CalendarClock size={16} aria-hidden />
+              Programme
+            </Link>
+          ) : null}
+          {can('logistics.view') ? (
+            <Link to={`/manage/events/${event.id}/logistics`} className="btn btn-secondary">
+              <Package size={16} aria-hidden />
+              Logistics
             </Link>
           ) : null}
           {can('checkin.view') ? (

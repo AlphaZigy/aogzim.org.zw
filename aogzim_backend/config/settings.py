@@ -70,6 +70,8 @@ INSTALLED_APPS = [
     "payments",
     "checkin",
     "finance",
+    "logistics",
+    "programme",
     "audit",
 ]
 
