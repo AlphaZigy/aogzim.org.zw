@@ -54,76 +54,147 @@ CATALOGUE = [
     ("fields.manage", "Manage registration form fields", ADMIN, True),
     ("roles.manage", "Manage roles and permissions", ADMIN, False),
     ("audit.view", "View the audit log", ADMIN, False),
+    ("org.manage", "Manage ministries, regions and assemblies", ADMIN, False),
 ]
 
 CODES = [code for code, _label, _group, _scoped in CATALOGUE]
 EVENT_SCOPED = {code for code, _label, _group, scoped in CATALOGUE if scoped}
 
 
-# The five roles the specification names, so a new installation is usable
-# before anyone has configured anything. `all_events` is the exemption from
-# per-event assignment: a Super Administrator is not assigned to events one by
-# one, an Event Administrator is.
+# Read-only view of one event: the floor every event role stands on.
+_SEE_EVENT = ["events.view", "registrations.view"]
+
+# The standard roles, so a new installation is usable before anyone has
+# configured anything. Slugs are kept from the first release so existing grants
+# carry over; the names follow the church's own words.
+#
+# `kind` decides where a role is offered. A system role is granted to a person
+# on People and applies across the organisation. An event role is granted on an
+# event's Team tab and applies to that event only.
+#
+# `all_events` exempts a system role from per-event assignment.
+# `region_scoped` limits an event role to the holder's own region.
 DEFAULT_ROLES = [
+    # --- system roles ------------------------------------------------------
     {
         "slug": "super-administrator",
-        "name": "Super Administrator",
-        "description": "Full system access.",
+        "name": "System Administrator",
+        "description": "Full system access: people, roles, settings and every event.",
+        "kind": "system",
         "all_events": True,
         "permissions": CODES,
     },
     {
-        "slug": "event-administrator",
-        "name": "Event Administrator",
+        "slug": "events-team",
+        "name": "National Events Team",
         "description": (
-            "Manages assigned events, their categories, pricing and form fields, "
-            "and sees their registrations and statistics."
+            "Runs the church's events: creates and configures them, staffs them "
+            "and invites organisers. Sees every event. Not the money totals, "
+            "refunds or system settings."
         ),
+        "kind": "system",
+        "all_events": True,
+        "permissions": [
+            *_SEE_EVENT,
+            "events.create", "events.update", "events.activate",
+            "events.manage_registration",
+            "registrations.create", "registrations.update", "registrations.cancel",
+            "payments.view", "payments.record_cash",
+            "pricing.view", "pricing.manage",
+            "fields.view", "fields.manage",
+            "reports.view", "reports.export",
+            "users.view", "users.create",
+        ],
+    },
+    {
+        "slug": "finance-officer",
+        "name": "Overall Treasurer",
+        "description": (
+            "The church's treasurer: payments and revenue across every event, "
+            "reconciliation, refunds and financial reports. Not event setup."
+        ),
+        "kind": "system",
+        "all_events": True,
+        "permissions": [
+            *_SEE_EVENT,
+            "payments.view", "payments.verify", "payments.refund",
+            "reports.view", "reports.financial", "reports.export",
+        ],
+    },
+    # --- event roles -------------------------------------------------------
+    {
+        "slug": "event-administrator",
+        "name": "Event Coordinator",
+        "description": (
+            "Leads one event: its settings, categories, pricing, form and team, "
+            "and everything the desk does."
+        ),
+        "kind": "event",
         "all_events": False,
         "permissions": [
-            "events.view", "events.update", "events.activate",
-            "events.manage_registration",
-            "registrations.view", "registrations.create", "registrations.update",
-            "registrations.cancel",
+            *_SEE_EVENT,
+            "events.update", "events.activate", "events.manage_registration",
+            "registrations.create", "registrations.update", "registrations.cancel",
+            "payments.view", "payments.record_cash",
             "pricing.view", "pricing.manage",
             "fields.view", "fields.manage",
             "reports.view", "reports.export",
         ],
     },
     {
+        "slug": "ministry-organiser",
+        "name": "Ministry Organiser",
+        "description": (
+            "A ministry's organiser for their region: registers and follows up "
+            "the people from their own region and records their cash. Sees "
+            "their region's numbers, not the national list."
+        ),
+        "kind": "event",
+        "region_scoped": True,
+        "all_events": False,
+        "permissions": [
+            *_SEE_EVENT,
+            "registrations.create", "registrations.update",
+            "payments.record_cash",
+            "reports.view",
+        ],
+    },
+    {
         "slug": "registration-officer",
-        "name": "Registration Officer",
+        "name": "Registration Desk",
         "description": (
             "Registers attendees, searches registrations and records cash. "
             "Deliberately without revenue, pricing or user management."
         ),
+        "kind": "event",
         "all_events": False,
         "permissions": [
-            "events.view",
-            "registrations.view", "registrations.create", "registrations.update",
+            *_SEE_EVENT,
+            "registrations.create", "registrations.update",
             "payments.record_cash",
         ],
     },
     {
-        "slug": "finance-officer",
-        "name": "Finance Officer",
+        "slug": "event-treasurer",
+        "name": "Event Treasurer",
         "description": (
-            "Sees payments and revenue, reconciles and produces financial "
-            "reports. Not event creation or configuration."
+            "Looks after one event's money: payments, reconciliation and its "
+            "financial report."
         ),
-        "all_events": True,
+        "kind": "event",
+        "all_events": False,
         "permissions": [
-            "events.view",
-            "registrations.view",
-            "payments.view", "payments.verify", "payments.refund",
+            *_SEE_EVENT,
+            "payments.view", "payments.record_cash", "payments.verify",
             "reports.view", "reports.financial", "reports.export",
         ],
     },
     {
         "slug": "reporting-officer",
-        "name": "Reporting Officer",
-        "description": "Views statistics and exports permitted reports. Nothing else.",
+        "name": "Viewer",
+        "description": "Sees one event's statistics and exports permitted reports. Nothing else.",
+        "kind": "event",
         "all_events": False,
-        "permissions": ["events.view", "registrations.view", "reports.view", "reports.export"],
+        "permissions": [*_SEE_EVENT, "reports.view", "reports.export"],
     },
 ]

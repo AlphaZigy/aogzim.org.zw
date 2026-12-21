@@ -106,6 +106,8 @@ class Command(BaseCommand):
                     "name": spec["name"],
                     "description": spec["description"],
                     "all_events": spec["all_events"],
+                    "kind": spec.get("kind", Role.SYSTEM),
+                    "region_scoped": spec.get("region_scoped", False),
                     "is_system": True,
                 },
             )

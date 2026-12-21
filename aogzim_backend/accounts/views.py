@@ -175,12 +175,17 @@ class Login(APIView):
         """
         Whether this account is for the organiser portal at all.
 
-        Members never have accounts, so anyone here should hold a role. An
-        account with none would sign in successfully and then find every
-        screen empty, which reads as a broken system rather than a missing
-        role.
+        Members never have accounts, so anyone here should hold a role: a
+        system role of their own, or a role on at least one event's team (most
+        ministry organisers hold only the latter). An account with neither
+        would sign in successfully and then find every screen empty, which
+        reads as a broken system rather than a missing role.
         """
-        return user.is_superuser or user.user_roles.exists()
+        return (
+            user.is_superuser
+            or user.user_roles.exists()
+            or user.event_assignments.filter(role__isnull=False).exists()
+        )
 
     @staticmethod
     def mask(email):

@@ -316,6 +316,7 @@ class EventListSerializer(serializers.ModelSerializer):
     registration_count = serializers.IntegerField(
         source="confirmed_or_pending_count", read_only=True
     )
+    ministry_name = serializers.CharField(source="ministry.name", read_only=True, default="")
 
     class Meta:
         model = Event
@@ -335,6 +336,8 @@ class EventListSerializer(serializers.ModelSerializer):
             "currency",
             "capacity",
             "registration_count",
+            "ministry",
+            "ministry_name",
         ]
 
     def get_blocked_reason(self, event):
@@ -463,6 +466,7 @@ class PublicEventSerializer(serializers.ModelSerializer):
     closed_reason = serializers.SerializerMethodField()
     price_from = serializers.SerializerMethodField()
     online_payment_available = serializers.SerializerMethodField()
+    ministry_name = serializers.CharField(source="ministry.name", read_only=True, default="")
 
     class Meta:
         model = Event
@@ -476,6 +480,7 @@ class PublicEventSerializer(serializers.ModelSerializer):
             "ends_on",
             "banner_image",
             "department",
+            "ministry_name",
             "payment_required",
             "currency",
             "open_for_registration",

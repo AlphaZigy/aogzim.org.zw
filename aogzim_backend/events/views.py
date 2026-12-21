@@ -84,7 +84,7 @@ class PublicEventList(APIView):
 
     def get(self, request):
         events = (
-            Event.objects.filter(is_active=True)
+            Event.objects.filter(is_active=True).select_related("ministry")
             .prefetch_related("pricing_periods__prices")
             .order_by("starts_on", "name")
         )
@@ -126,7 +126,7 @@ class EventList(APIView):
         return None
 
     def get(self, request):
-        events = visible_events(request.user, Event.objects.all())
+        events = visible_events(request.user, Event.objects.select_related("ministry"))
 
         if request.query_params.get("active") == "true":
             events = events.filter(is_active=True)
@@ -594,7 +594,7 @@ class Overview(APIView):
         return None
 
     def get(self, request):
-        from accounts.access import has_permission
+        from accounts.access import has_permission, region_limit
 
         from .overview import compile_for
 
@@ -603,7 +603,14 @@ class Overview(APIView):
         except ValueError:
             year = timezone.localdate().year
 
-        events = visible_events(request.user, Event.objects.all()).prefetch_related(
+        visible = list(visible_events(request.user, Event.objects.all()))
+
+        # National totals only. An event this person sees through one region
+        # is left out here — its regional figures are on that event's own
+        # dashboard — so the overview never shows them a national number.
+        whole = [event for event in visible if region_limit(request.user, event) is None]
+
+        events = Event.objects.filter(pk__in=[e.pk for e in whole]).prefetch_related(
             "categories", "pricing_periods__prices"
         )
 
@@ -611,10 +618,13 @@ class Overview(APIView):
             compile_for(
                 events,
                 year=year,
-                # Unscoped: somebody who may see finances on some events but not
-                # others would get a total that is true of neither. The
-                # portfolio view asks for the portfolio permission.
-                include_finance=has_permission(request.user, "reports.financial"),
+                # Money only for somebody who may see it on *every* event
+                # counted. A treasurer of one event who is on the desk at
+                # another would otherwise get the other's income in the total.
+                include_finance=bool(whole)
+                and all(
+                    has_permission(request.user, "reports.financial", event) for event in whole
+                ),
             )
         )
 
@@ -638,7 +648,7 @@ class EventStatistics(EventScopedView):
     required_permission = "reports.view"
 
     def get(self, request, event_id):
-        from accounts.access import has_permission
+        from accounts.access import has_permission, region_limit
 
         from .statistics import compile_for
 
@@ -653,6 +663,7 @@ class EventStatistics(EventScopedView):
                 event,
                 include_finance=has_permission(request.user, "reports.financial", event),
                 days=days,
+                region=region_limit(request.user, event),
             )
         )
 
@@ -684,12 +695,28 @@ class EventOrganisers(EventScopedView):
                         entry.role.name
                         for entry in assignment.user.user_roles.select_related("role")
                     ],
+                    "event_role": (
+                        {
+                            "id": assignment.role_id,
+                            "slug": assignment.role.slug,
+                            "name": assignment.role.name,
+                            "region_scoped": assignment.role.region_scoped,
+                        }
+                        if assignment.role
+                        else None
+                    ),
+                    "region": assignment.user.region.name if assignment.user.region else "",
+                    "ministry": (
+                        assignment.user.ministry.name if assignment.user.ministry else ""
+                    ),
                     "assigned_by": (
                         assignment.assigned_by.full_name if assignment.assigned_by else ""
                     ),
                     "assigned_at": assignment.created_at,
                 }
-                for assignment in event.assignments.select_related("user", "assigned_by")
+                for assignment in event.assignments.select_related(
+                    "user", "user__region", "user__ministry", "assigned_by", "role"
+                )
                 .prefetch_related("user__user_roles__role")
                 .order_by("user__full_name")
             ]
@@ -707,34 +734,68 @@ class EventOrganisers(EventScopedView):
                 {"detail": f"{person.full_name}'s account is disabled."},
                 status=status.HTTP_400_BAD_REQUEST,
             )
-        if not person.user_roles.exists() and not person.is_superuser:
-            # Assigning somebody with no role gives them nothing, and reads as
-            # a system that did not work rather than a step that was missed.
-            return Response(
-                {
-                    "detail": (
-                        f"{person.full_name} holds no role yet, so an assignment would "
-                        "grant nothing. Give them a role first."
-                    )
-                },
-                status=status.HTTP_400_BAD_REQUEST,
-            )
+        role, problem = self.resolve_role(request, event, person)
+        if problem:
+            return Response({"detail": problem}, status=status.HTTP_400_BAD_REQUEST)
 
         assignment, created = EventUserAssignment.objects.get_or_create(
-            event=event, user=person, defaults={"assigned_by": request.user}
+            event=event, user=person, defaults={"assigned_by": request.user, "role": role}
         )
+        previous = None if created else assignment.role
+        if not created and assignment.role_id != getattr(role, "pk", None):
+            assignment.role = role
+            assignment.save(update_fields=["role"])
         forget(person)
 
+        role_name = role.name if role else "their own roles"
         if created:
             record(
                 "events.update",
-                f"{request.user.get_full_name()} assigned {person.full_name} "
-                f"to {event.name}.",
+                f"{request.user.get_full_name()} assigned {person.full_name} to "
+                f"{event.name} as {role_name}.",
                 request=request,
                 event=event,
                 target=person,
             )
+        elif previous != role:
+            record(
+                "events.update",
+                f"{request.user.get_full_name()} changed {person.full_name}'s role on "
+                f"{event.name} to {role_name}.",
+                request=request,
+                event=event,
+                target=person,
+                changes={"role": [previous.name if previous else None, role_name]},
+            )
         return Response(self.get(request, event_id).data, status=status.HTTP_201_CREATED)
+
+    @staticmethod
+    def resolve_role(request, event, person):
+        """The event role to give `person`, or a reason to refuse."""
+        from accounts.access import cannot_grant
+        from accounts.models import Role
+
+        role_id = request.data.get("role")
+        if not role_id:
+            if person.user_roles.exists() or person.is_superuser:
+                return None, None
+            # Assigning somebody with no role gives them nothing, and reads as
+            # a system that did not work rather than a step that was missed.
+            return None, (
+                f"{person.full_name} holds no role of their own. Choose what they will "
+                "do on this event — without a role the assignment grants nothing."
+            )
+
+        role = Role.objects.filter(pk=role_id).prefetch_related("permissions").first()
+        problem = cannot_grant(request.user, role, event)
+        if problem:
+            return None, problem
+        if role.region_scoped and not person.region_id:
+            return None, (
+                f"{role.name} works with one region's people, and {person.full_name} "
+                "has no region yet. Set their region on People first."
+            )
+        return role, None
 
     def delete(self, request, event_id):
         from accounts.access import forget

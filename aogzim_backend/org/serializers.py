@@ -1,8 +1,8 @@
-"""Regions and assemblies, as the registration form needs them."""
+"""Regions, assemblies and ministries, as the forms and the portal need them."""
 
 from rest_framework import serializers
 
-from .models import Assembly, Region
+from .models import Assembly, Ministry, Region
 
 
 class AssemblySerializer(serializers.ModelSerializer):
@@ -31,3 +31,19 @@ class RegionSerializer(serializers.ModelSerializer):
             [assembly for assembly in region.assemblies.all() if assembly.is_active],
             many=True,
         ).data
+
+
+class MinistrySerializer(serializers.ModelSerializer):
+    class Meta:
+        model = Ministry
+        fields = ["id", "name", "slug", "description", "is_active"]
+        read_only_fields = ["id", "slug"]
+
+    def validate_name(self, value):
+        name = " ".join(value.split())
+        clash = Ministry.objects.filter(name__iexact=name)
+        if self.instance:
+            clash = clash.exclude(pk=self.instance.pk)
+        if clash.exists():
+            raise serializers.ValidationError(f"There is already a ministry called {name}.")
+        return name

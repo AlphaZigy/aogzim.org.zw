@@ -35,7 +35,7 @@ def forget(user):
     """Drops the cached grants for a user. Call after any change to them."""
     user_id = getattr(user, "pk", user)
     if user_id:
-        cache.delete(_cache_key(user_id))
+        cache.delete_many([_cache_key(user_id), _event_cache_key(user_id)])
 
 
 def grants(user):
@@ -68,17 +68,54 @@ def grants(user):
     return frozenset(codes), all_events
 
 
-def assigned_event_ids(user):
-    """The events this user has been explicitly assigned to."""
+def _event_cache_key(user_id):
+    return f"rbac:event-grants:{user_id}"
+
+
+def event_grants(user):
+    """
+    What this user may do on each event they are assigned to, through the
+    role on the assignment itself.
+
+    `{event_id: (codes, region_scoped)}`. An assignment with no role is
+    present with no codes: it still counts as "assigned", which is what lets
+    the person's own roles apply there, exactly as before roles were per event.
+    """
+    if user is None or not getattr(user, "is_authenticated", False) or not user.is_active:
+        return {}
+
+    cached = cache.get(_event_cache_key(user.pk))
+    if cached is not None:
+        return {int(k): (frozenset(v[0]), v[1]) for k, v in cached.items()}
+
     # Imported here rather than at module scope: `events` depends on
     # `accounts` for its author and assignment foreign keys, so importing it
     # the other way round at import time is a cycle. The dependency only needs
     # to exist at call time, so this is where it lives.
     from events.models import EventUserAssignment
 
-    return set(
-        EventUserAssignment.objects.filter(user=user).values_list("event_id", flat=True)
+    result = {}
+    assignments = (
+        EventUserAssignment.objects.filter(user=user)
+        .select_related("role")
+        .prefetch_related("role__permissions")
     )
+    for assignment in assignments:
+        role = assignment.role
+        codes = {p.code for p in role.permissions.all()} if role else set()
+        result[assignment.event_id] = (codes, bool(role and role.region_scoped))
+
+    cache.set(
+        _event_cache_key(user.pk),
+        {k: (sorted(v[0]), v[1]) for k, v in result.items()},
+        CACHE_SECONDS,
+    )
+    return {k: (frozenset(v[0]), v[1]) for k, v in result.items()}
+
+
+def assigned_event_ids(user):
+    """The events this user has been explicitly assigned to."""
+    return set(event_grants(user))
 
 
 def has_permission(user, code, event=None):
@@ -101,14 +138,78 @@ def has_permission(user, code, event=None):
         return True
 
     codes, all_events = grants(user)
-    if code not in codes:
+    per_event = event_grants(user)
+
+    # 1. Through the person's own (system) roles: everywhere if the role
+    #    covers every event, otherwise on the events they are assigned to.
+    if code in codes:
+        if event is None or code not in EVENT_SCOPED or all_events:
+            return True
+        if getattr(event, "pk", event) in per_event:
+            return True
+
+    # 2. Through the role they hold on one event. Only event-scoped
+    #    permissions travel this way: an event role cannot hand out
+    #    organisation-wide powers such as creating users.
+    if code not in EVENT_SCOPED:
         return False
+    if event is None:
+        return any(code in event_codes for event_codes, _scoped in per_event.values())
+    event_codes, _scoped = per_event.get(getattr(event, "pk", event), (frozenset(), False))
+    return code in event_codes
 
-    if event is None or code not in EVENT_SCOPED or all_events:
-        return True
 
+def cannot_grant(user, role, event):
+    """
+    Why `user` may not give `role` to somebody on `event`, or None if they may.
+
+    Two rules. It must be an *event* role: a system role such as Overall
+    Treasurer is granted on People, by somebody allowed to, never slipped in
+    through an event. And nobody hands out more than they hold on that event:
+    a coordinator without `reports.financial` cannot make somebody treasurer.
+    """
+    from .models import Role
+
+    if role is None or role.kind != Role.EVENT:
+        return "That is not an event role."
+    missing = sorted(
+        p.code for p in role.permissions.all() if not has_permission(user, p.code, event=event)
+    )
+    if missing:
+        return (
+            f"{role.name} includes {', '.join(missing)}, which you do not hold on "
+            "this event, so you cannot give it to somebody else."
+        )
+    return None
+
+
+def region_limit(user, event):
+    """
+    The region this user is confined to on `event`, or None for no limit.
+
+    Confined when the role they hold on the event is region-scoped (a
+    Ministry Organiser) and nothing else they hold lets them see the whole
+    event. A person with no region on file is confined to nothing at all —
+    returned as 0, which matches no region — rather than let loose on the
+    national list because a field was left empty.
+    """
+    if user is None or not getattr(user, "is_authenticated", False):
+        return 0
+    if user.is_superuser:
+        return None
+
+    codes, all_events = grants(user)
     event_id = getattr(event, "pk", event)
-    return event_id in assigned_event_ids(user)
+    per_event = event_grants(user)
+
+    # Their own roles already open the whole event: no limit.
+    if "registrations.view" in codes and (all_events or event_id in per_event):
+        return None
+
+    _codes, scoped = per_event.get(event_id, (frozenset(), False))
+    if not scoped:
+        return None
+    return user.region_id or 0
 
 
 def visible_events(user, queryset):
@@ -125,11 +226,16 @@ def visible_events(user, queryset):
         return queryset
 
     codes, all_events = grants(user)
-    if "events.view" not in codes:
-        return queryset.none()
-    if all_events:
+    if "events.view" in codes and all_events:
         return queryset
-    return queryset.filter(pk__in=assigned_event_ids(user))
+
+    per_event = event_grants(user)
+    visible = [
+        event_id
+        for event_id, (event_codes, _scoped) in per_event.items()
+        if "events.view" in codes or "events.view" in event_codes
+    ]
+    return queryset.filter(pk__in=visible)
 
 
 def permission_map(user, event=None):

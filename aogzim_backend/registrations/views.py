@@ -18,7 +18,7 @@ from rest_framework import status
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
-from accounts.access import has_permission
+from accounts.access import has_permission, region_limit
 from accounts.api import EventPermission, method_permissions
 from audit.record import record
 from events.models import Event
@@ -167,6 +167,11 @@ class EventRegistrations(APIView):
             .select_related("attendee", "contact", "category", "region", "assembly", "created_by")
             .prefetch_related("field_values")
         )
+        # A Ministry Organiser sees their own region's people and nobody else.
+        # Applied before every filter, so no query parameter can widen it.
+        region = region_limit(request.user, event)
+        if region is not None:
+            registrations = registrations.filter(region_id=region)
 
         if value := request.query_params.get("status"):
             registrations = registrations.filter(status=value)
@@ -218,6 +223,25 @@ class EventRegistrations(APIView):
         form = RegisterSerializer(data=request.data)
         form.is_valid(raise_exception=True)
 
+        region = region_limit(request.user, event)
+        if region is not None:
+            outside = [
+                attendee.get("full_name", "")
+                for attendee in form.validated_data["attendees"]
+                if getattr(attendee.get("region"), "pk", None) != region
+            ]
+            if outside:
+                return Response(
+                    {
+                        "detail": (
+                            "You register people from your own region only. Choose your "
+                            "region for: " + ", ".join(name for name in outside if name)
+                        ),
+                        "code": "outside_region",
+                    },
+                    status=status.HTTP_403_FORBIDDEN,
+                )
+
         # An organiser may take a registration after the window closed; the
         # permission for that is the one that opens and closes registration.
         override = has_permission(request.user, "events.manage_registration", event)
@@ -267,6 +291,11 @@ class RegistrationCancel(APIView):
 
     def post(self, request, reference):
         registration = self.get_registration()
+        region = region_limit(request.user, registration.event)
+        if region is not None and registration.region_id != region:
+            # Not "forbidden": somebody limited to a region should not be able
+            # to learn that a reference from another region exists.
+            return Response(status=status.HTTP_404_NOT_FOUND)
         reason = (request.data.get("reason") or "").strip()
 
         if not registration.cancel(reason):

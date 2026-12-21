@@ -337,6 +337,15 @@ AUTH_TOKEN_HOURS = env.int("AUTH_TOKEN_HOURS", default=12)
 # Paynow — EcoCash, OneMoney, ZIPIT and cards, which between them is what
 # members in Zimbabwe actually have.
 #
+# The events portal, where invitation links point. One setting rather than a
+# hostname in the email, so a preview deployment invites people to itself.
+PORTAL_URL = env("PORTAL_URL", default="https://events.aogzim.org.zw").rstrip("/")
+
+# How long an organiser invitation stays usable. A week covers somebody who
+# only checks email on Sundays; much longer and a forgotten link in an old
+# inbox becomes a way into the system.
+INVITATION_DAYS = env.int("INVITATION_DAYS", default=7)
+
 # Leave the credentials empty and online payment simply reports that it is not
 # set up; registration, cash and everything else carry on working.
 PAYNOW_INTEGRATION_ID = env("PAYNOW_INTEGRATION_ID", default="")

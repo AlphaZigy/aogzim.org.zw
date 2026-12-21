@@ -26,21 +26,34 @@ from payments.models import Payment
 from registrations.models import Registration, RegistrationFieldValue
 
 
-def _live(event):
+def _all(event, region=None):
+    """
+    Every registration for the event — or, for an organiser confined to one
+    region, every registration from that region.
+
+    The one place the region limit is applied. Each figure on the dashboard
+    starts here, so a regional dashboard cannot have one chart that quietly
+    shows the national number.
+    """
+    registrations = Registration.objects.filter(event=event)
+    if region is not None:
+        registrations = registrations.filter(region_id=region)
+    return registrations
+
+
+def _live(event, region=None):
     """Registrations that count: everything except the cancelled ones."""
-    return Registration.objects.filter(event=event).exclude(
-        status=Registration.Status.CANCELLED
-    )
+    return _all(event, region).exclude(status=Registration.Status.CANCELLED)
 
 
-def headline(event):
+def headline(event, region=None):
     """
     The handful of numbers a dashboard leads with.
 
     Stat tiles, not a chart — a single current value is not a one-bar bar
     chart.
     """
-    live = _live(event)
+    live = _live(event, region)
     total = live.count()
     confirmed = live.filter(status=Registration.Status.CONFIRMED).count()
 
@@ -54,18 +67,22 @@ def headline(event):
         "pending": total - confirmed,
         "attendees": live.values("attendee_id").distinct().count(),
         "households": live.values("contact_id").distinct().count(),
-        "cancelled": Registration.objects.filter(
-            event=event, status=Registration.Status.CANCELLED
-        ).count(),
-        "capacity": event.capacity,
+        "cancelled": _all(event, region)
+        .filter(status=Registration.Status.CANCELLED)
+        .count(),
+        # Capacity is national. One region's count against it is a percentage
+        # of nothing in particular, so a regional dashboard does not get one.
+        "capacity": event.capacity if region is None else None,
         "capacity_used": (
-            round(total / event.capacity * 100) if event.capacity else None
+            round(total / event.capacity * 100)
+            if event.capacity and region is None
+            else None
         ),
         "days_to_go": days_to_go,
     }
 
 
-def over_time(event, days=30):
+def over_time(event, days=30, region=None):
     """
     Registrations per day, and the running total.
 
@@ -73,7 +90,7 @@ def over_time(event, days=30):
     series that answers "are we going to fill it", which is the question an
     organiser actually has.
     """
-    live = _live(event)
+    live = _live(event, region)
     today = timezone.localdate()
     start = today - datetime.timedelta(days=days - 1)
 
@@ -95,7 +112,7 @@ def over_time(event, days=30):
     return series
 
 
-def by_category(event):
+def by_category(event, region=None):
     """
     How many in each category.
 
@@ -104,7 +121,7 @@ def by_category(event):
     tell the reader nothing the bar has not already said.
     """
     rows = (
-        _live(event)
+        _live(event, region)
         .values("category__name")
         .annotate(count=Count("id"))
         .order_by("-count", "category__name")
@@ -112,10 +129,10 @@ def by_category(event):
     return [{"label": row["category__name"], "count": row["count"]} for row in rows]
 
 
-def by_region(event):
+def by_region(event, region=None):
     """Where people are coming from — section 10.4's regional analytics."""
     rows = (
-        _live(event)
+        _live(event, region)
         .values("region__name")
         .annotate(count=Count("id"))
         .order_by("-count")
@@ -126,7 +143,7 @@ def by_region(event):
     ]
 
 
-def by_assembly(event, limit=10):
+def by_assembly(event, limit=10, region=None):
     """
     The assemblies sending the most people.
 
@@ -135,7 +152,7 @@ def by_assembly(event, limit=10):
     census.
     """
     rows = list(
-        _live(event)
+        _live(event, region)
         .values("assembly__name")
         .annotate(count=Count("id"))
         .order_by("-count")
@@ -152,16 +169,16 @@ def by_assembly(event, limit=10):
     return top
 
 
-def statuses(event):
+def statuses(event, region=None):
     """
     The two independent statuses, side by side.
 
     Status colours, so every segment carries its own label — colour alone is
     never the identity channel for a state.
     """
-    live = Registration.objects.filter(event=event)
+    live = _all(event, region)
     registration = live.values("status").annotate(count=Count("id"))
-    payment = _live(event).values("payment_status").annotate(count=Count("id"))
+    payment = _live(event, region).values("payment_status").annotate(count=Count("id"))
 
     labels = dict(Registration.Status.choices)
     payment_labels = dict(Registration.PaymentStatus.choices)
@@ -182,7 +199,7 @@ def statuses(event):
     }
 
 
-def logistics(event):
+def logistics(event, region=None):
     """
     Section 10.3 — how many shirts, how many beds, how many meals.
 
@@ -194,6 +211,8 @@ def logistics(event):
     answers = RegistrationFieldValue.objects.filter(
         registration__event=event
     ).exclude(registration__status=Registration.Status.CANCELLED)
+    if region is not None:
+        answers = answers.filter(registration__region_id=region)
 
     fields = {}
     for field in event.custom_fields.filter(is_active=True).order_by("order", "id"):
@@ -292,8 +311,15 @@ def finance(event):
     }
 
 
-def compile_for(event, *, include_finance, days=30):
-    """Everything the dashboard draws, in one request."""
+def compile_for(event, *, include_finance, days=30, region=None):
+    """
+    Everything the dashboard draws, in one request.
+
+    `region` confines every figure to one region's registrations, for a
+    Ministry Organiser. Money is never part of a regional dashboard: payments
+    are recorded per household, not per region, so a regional total would be
+    a number that reconciles with nothing.
+    """
     report = {
         "event": {
             "id": event.pk,
@@ -303,17 +329,18 @@ def compile_for(event, *, include_finance, days=30):
             "currency": event.currency,
             "payment_required": event.payment_required,
         },
-        "headline": headline(event),
-        "over_time": over_time(event, days=days),
-        "by_category": by_category(event),
-        "by_region": by_region(event),
-        "by_assembly": by_assembly(event),
-        "statuses": statuses(event),
-        "logistics": logistics(event),
+        "region": region,
+        "headline": headline(event, region=region),
+        "over_time": over_time(event, days=days, region=region),
+        "by_category": by_category(event, region=region),
+        "by_region": by_region(event, region=region),
+        "by_assembly": by_assembly(event, region=region),
+        "statuses": statuses(event, region=region),
+        "logistics": logistics(event, region=region),
     }
     # Absent, not empty and not zeroed: a caller without the permission should
     # find nothing in the response to read, not a shape with the values
     # blanked out.
-    if include_finance:
+    if include_finance and region is None:
         report["finance"] = finance(event)
     return report

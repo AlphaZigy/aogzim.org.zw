@@ -61,8 +61,20 @@ class Event(models.Model):
         help_text="Links this event to the same event in other years, for "
         "year-on-year comparison. Derived from the name; clear it to re-derive.",
     )
+    ministry = models.ForeignKey(
+        "org.Ministry",
+        on_delete=models.PROTECT,
+        null=True,
+        blank=True,
+        related_name="events",
+        help_text="The ministry that owns this event. Empty for a national event "
+        "the events team runs for the whole church.",
+    )
     department = models.CharField(
-        max_length=150, blank=True, help_text="The organising department or ministry."
+        max_length=150,
+        blank=True,
+        help_text="Free-text organising department, from before ministries were a "
+        "list. Kept so older events still show it; new events use the ministry.",
     )
     contact_name = models.CharField(max_length=150, blank=True)
     contact_phone = models.CharField(max_length=40, blank=True)
@@ -232,6 +244,17 @@ class EventUserAssignment(models.Model):
     event = models.ForeignKey(Event, on_delete=models.CASCADE, related_name="assignments")
     user = models.ForeignKey(
         settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="event_assignments"
+    )
+    # What the person does on this event. Empty on assignments made before
+    # roles were per event: those still work through the person's own roles,
+    # exactly as they did, until somebody gives the assignment a role.
+    role = models.ForeignKey(
+        "accounts.Role",
+        on_delete=models.PROTECT,
+        null=True,
+        blank=True,
+        related_name="assignments",
+        limit_choices_to={"kind": "event"},
     )
     assigned_by = models.ForeignKey(
         settings.AUTH_USER_MODEL,

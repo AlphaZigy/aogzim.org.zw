@@ -1,6 +1,6 @@
 from django.urls import path
 
-from . import admin_api, views
+from . import admin_api, invitations, views
 
 app_name = "accounts"
 
@@ -17,4 +17,15 @@ urlpatterns = [
     path("people/<int:pk>/access/", admin_api.PersonAccess.as_view(), name="person-access"),
     path("people/<int:pk>/roles/", admin_api.ManageRoles.as_view(), name="person-roles"),
     path("roles/", admin_api.RoleList.as_view(), name="roles"),
+    path("invitations/", invitations.InvitationList.as_view(), name="invitations"),
+    path(
+        "invitations/<int:pk>/",
+        invitations.InvitationDetail.as_view(),
+        name="invitation",
+    ),
+    path(
+        "join/<str:token>/",
+        invitations.AcceptInvitation.as_view(),
+        name="accept-invitation",
+    ),
 ]

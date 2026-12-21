@@ -2,7 +2,15 @@
 
 from django.contrib import admin
 
-from .models import Assembly, Region
+from .models import Assembly, Ministry, Region
+
+
+@admin.register(Ministry)
+class MinistryAdmin(admin.ModelAdmin):
+    list_display = ["name", "is_active"]
+    list_filter = ["is_active"]
+    search_fields = ["name"]
+    prepopulated_fields = {"slug": ["name"]}
 
 
 class AssemblyInline(admin.TabularInline):

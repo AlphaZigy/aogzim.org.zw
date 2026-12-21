@@ -1,5 +1,5 @@
 """
-Church structure: regions and the assemblies within them.
+Church structure: regions, the assemblies within them, and the ministries.
 
 These are reference data, not event data — the same list serves every event,
 which is what makes "how many delegates came from Masvingo Region?" answerable
@@ -21,6 +21,39 @@ class Region(models.Model):
 
     class Meta:
         ordering = ["name"]
+
+    def __str__(self):
+        return self.name
+
+    def save(self, *args, **kwargs):
+        if not self.slug:
+            self.slug = slugify(self.name)[:110]
+        super().save(*args, **kwargs)
+
+
+class Ministry(models.Model):
+    """
+    A ministry of the church — Youth, Mothers, Men, Girls, Children's Church.
+
+    A ministry owns events (the National Youth Convention belongs to Youth)
+    and has organisers of its own, who work alongside the national events
+    team. Like regions, ministries are data that an administrator manages, not
+    a list in code: `seed_ministries` only puts the starting set in place.
+    """
+
+    name = models.CharField(max_length=100, unique=True)
+    slug = models.SlugField(max_length=110, unique=True, blank=True)
+    description = models.TextField(blank=True)
+    is_active = models.BooleanField(
+        default=True,
+        help_text="Off retires the ministry: it disappears from the lists while "
+        "events and people that already name it keep reporting correctly.",
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["name"]
+        verbose_name_plural = "ministries"
 
     def __str__(self):
         return self.name

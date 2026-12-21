@@ -65,6 +65,78 @@ def code_email(user, code, minutes, request_ip=None):
     return message
 
 
+def invitation_email(invitation, link):
+    """
+    The invitation to join the portal. Returns an EmailMultiAlternatives, unsent.
+
+    Unlike the sign-in code this has to carry a link — it is how a new
+    organiser reaches a page they have never seen. It says who invited them and
+    what for, so a recipient can tell a real invitation from a forged one, and
+    it asks for no password or code: those are chosen on the page itself.
+    """
+    name = invitation.full_name.split()[0] if invitation.full_name.split() else ""
+    inviter = invitation.invited_by.get_full_name() if invitation.invited_by else "The events team"
+    days = getattr(settings, "INVITATION_DAYS", 7)
+
+    what = []
+    if invitation.event and invitation.event_role:
+        what.append(f"{invitation.event_role.name} on {invitation.event.name}")
+    what.extend(role.name for role in invitation.system_roles.all())
+    purpose = f" as {' and '.join(what)}" if what else ""
+
+    subject = "You are invited to the AOG Zimbabwe events portal"
+    lines = [
+        f"Hello {name},",
+        "",
+        f"{inviter} has invited you to the Assemblies of God Zimbabwe events "
+        f"portal{purpose}.",
+        "",
+        "Open this link to choose your password and finish setting up your account:",
+        "",
+        link,
+        "",
+        f"The link works once and expires in {days} days.",
+        "",
+        "If you were not expecting this, ignore it — nothing happens until the "
+        "link is used.",
+        "",
+        "Assemblies of God Zimbabwe",
+    ]
+    text = "\n".join(lines)
+
+    html = f"""
+<div style="font-family:Arial,Helvetica,sans-serif;font-size:15px;color:#233e4d;line-height:1.6">
+  <p>Hello {escape(name)},</p>
+  <p>{escape(inviter)} has invited you to the Assemblies of God Zimbabwe events
+     portal{escape(purpose)}.</p>
+  <p style="margin:28px 0">
+    <a href="{escape(link)}" style="display:inline-block;padding:12px 24px;background:#fe862a;
+       color:#ffffff;font-weight:bold;text-decoration:none;border-radius:6px">
+      Set up my account
+    </a>
+  </p>
+  <p style="color:#6b7c88;font-size:13px">Or paste this address into your browser:<br>
+     {escape(link)}</p>
+  <p>The link works once and expires in {days} days.</p>
+  <p style="color:#6b7c88">
+    If you were not expecting this, ignore it — nothing happens until the link is used.
+  </p>
+  <p style="color:#6b7c88">Assemblies of God Zimbabwe</p>
+</div>
+""".strip()
+
+    message = EmailMultiAlternatives(
+        subject=subject,
+        body=text,
+        from_email=sender_for(PURPOSE),
+        to=[invitation.email],
+        reply_to=reply_to_for(PURPOSE),
+        headers={"Message-ID": message_id_for(PURPOSE), "X-Auto-Response-Suppress": "All"},
+    )
+    message.attach_alternative(html, "text/html")
+    return message
+
+
 def send_code(user, code, request_ip=None):
     """
     Sends the code. Returns True if the mail server accepted it.

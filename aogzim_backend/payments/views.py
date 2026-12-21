@@ -28,6 +28,7 @@ from rest_framework import status as http
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
+from accounts.access import region_limit
 from accounts.api import EventPermission, method_permissions
 from common.money import as_amount
 from audit.record import record
@@ -243,6 +244,9 @@ class EventPayments(APIView):
             .select_related("contact", "recorded_by")
             .prefetch_related("items__registration__attendee", "items__registration__category")
         )
+        region = region_limit(request.user, event)
+        if region is not None:
+            payments = payments.filter(items__registration__region_id=region).distinct()
 
         if value := request.query_params.get("status"):
             payments = payments.filter(status=value)
@@ -295,6 +299,15 @@ class EventPayments(APIView):
                 reference__in=form.validated_data["references"], event=event
             ).select_related("contact", "attendee", "category")
         )
+        region = region_limit(request.user, event)
+        if region is not None:
+            # Somebody limited to a region takes cash from their own people
+            # only. One reference from elsewhere refuses the whole payment —
+            # recording the rest would take a different amount from the one
+            # the organiser is holding — and the message is the same as for a
+            # reference that does not exist, so it confirms nothing.
+            if any(r.region_id != region for r in registrations):
+                registrations = []
         if not registrations:
             return Response(
                 {"detail": "None of those references belong to this event."},

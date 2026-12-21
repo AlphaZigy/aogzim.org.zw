@@ -62,6 +62,25 @@ class User(AbstractBaseUser, PermissionsMixin):
     full_name = models.CharField(max_length=150)
     phone = models.CharField(max_length=40, blank=True)
 
+    # Where the person comes from in the church. A ministry organiser's region
+    # is what limits them to their own people; for everybody else these are
+    # labels, used to find and group the team.
+    region = models.ForeignKey(
+        "org.Region",
+        on_delete=models.PROTECT,
+        null=True,
+        blank=True,
+        related_name="users",
+    )
+    ministry = models.ForeignKey(
+        "org.Ministry",
+        on_delete=models.PROTECT,
+        null=True,
+        blank=True,
+        related_name="users",
+        help_text="Empty for the national events team and administrators.",
+    )
+
     is_active = models.BooleanField(
         default=True,
         help_text="Unset this to disable an account. Disabling is preferred to "
@@ -177,6 +196,24 @@ class Role(models.Model):
         default=False,
         help_text="Created by seed_rbac. Its permissions are reset on every seed, "
         "so copy it rather than editing it.",
+    )
+
+    # Two kinds of role, never offered in the same list. A *system* role is
+    # held by a person across the organisation (System Administrator, Overall
+    # Treasurer). An *event* role is held on one event at a time, through that
+    # event's team: the same person can be Treasurer at NYC and on the gate at
+    # Winter School.
+    SYSTEM = "system"
+    EVENT = "event"
+    KIND_CHOICES = [(SYSTEM, "System role"), (EVENT, "Event role")]
+    kind = models.CharField(max_length=10, choices=KIND_CHOICES, default=SYSTEM)
+
+    region_scoped = models.BooleanField(
+        default=False,
+        verbose_name="Limited to own region",
+        help_text="On: within an event, the holder works only with people from "
+        "their own region. For ministry organisers, who should never browse or "
+        "export the national list.",
     )
 
     permissions = models.ManyToManyField(Permission, related_name="roles", blank=True)
@@ -596,3 +633,131 @@ class TrustedDevice(models.Model):
         if self.revoked_at is None:
             self.revoked_at = timezone.now()
             self.save(update_fields=["revoked_at"])
+
+
+# ------------------------------------------------------------ invitations ----
+#
+# Staff accounts only. Members never have an account: they register, check
+# their status and pay on the public side without signing in. The people who
+# sign in with a password — administrators, the national events team,
+# treasurers and ministry organisers — join by invitation and nothing else.
+
+
+class InvitationManager(models.Manager):
+    def issue(self, invitation):
+        """
+        Gives `invitation` a fresh link and returns the raw token.
+
+        Only the hash is stored, as with access tokens: the database holds
+        nothing a reader could use to accept somebody else's invitation.
+        Issuing again (a resend) replaces the token, so an earlier email's link
+        stops working the moment a new one goes out.
+        """
+        raw = secrets.token_urlsafe(32)
+        invitation.token_hash = _hash(raw)
+        invitation.expires_at = timezone.now() + datetime.timedelta(
+            days=getattr(settings, "INVITATION_DAYS", 7)
+        )
+        return raw
+
+    def resolve(self, raw):
+        """The open invitation behind a link, or None however it failed."""
+        if not raw:
+            return None
+        invitation = (
+            self.select_related("region", "ministry", "event", "event_role", "invited_by")
+            .filter(token_hash=_hash(raw))
+            .first()
+        )
+        if invitation is None or not invitation.is_open:
+            return None
+        return invitation
+
+
+class Invitation(models.Model):
+    """
+    A staff member invited to the portal who has not finished joining yet.
+
+    What they will be able to do is decided here, by the person inviting them,
+    and applied only when they accept: their system roles, and optionally a
+    role on one event's team. They choose their own password — nobody else
+    ever knows it.
+
+    Delivered by email for now. The channel is deliberately not part of the
+    model: WhatsApp, when its template is approved, is a second sender, not a
+    second kind of invitation.
+    """
+
+    email = models.EmailField(max_length=254)
+    full_name = models.CharField(max_length=150)
+    phone = models.CharField(max_length=40, blank=True)
+    region = models.ForeignKey(
+        "org.Region", on_delete=models.PROTECT, null=True, blank=True, related_name="+"
+    )
+    ministry = models.ForeignKey(
+        "org.Ministry", on_delete=models.PROTECT, null=True, blank=True, related_name="+"
+    )
+
+    system_roles = models.ManyToManyField(Role, blank=True, related_name="+")
+    event = models.ForeignKey(
+        "events.Event",
+        on_delete=models.CASCADE,
+        null=True,
+        blank=True,
+        related_name="invitations",
+    )
+    event_role = models.ForeignKey(
+        Role, on_delete=models.PROTECT, null=True, blank=True, related_name="+"
+    )
+
+    token_hash = models.CharField(max_length=64, unique=True)
+    expires_at = models.DateTimeField()
+
+    invited_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, related_name="+"
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+    sent_at = models.DateTimeField(null=True, blank=True)
+    send_error = models.CharField(max_length=300, blank=True)
+
+    accepted_at = models.DateTimeField(null=True, blank=True)
+    accepted_user = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="+",
+    )
+    revoked_at = models.DateTimeField(null=True, blank=True)
+
+    objects = InvitationManager()
+
+    class Meta:
+        ordering = ["-created_at"]
+        indexes = [models.Index(fields=["email"])]
+
+    def __str__(self):
+        return f"Invitation for {self.full_name} <{self.email}>"
+
+    def save(self, *args, **kwargs):
+        self.email = (self.email or "").strip().lower()
+        self.phone = try_normalise(self.phone) if self.phone else ""
+        super().save(*args, **kwargs)
+
+    @property
+    def is_open(self):
+        return (
+            self.accepted_at is None
+            and self.revoked_at is None
+            and self.expires_at > timezone.now()
+        )
+
+    @property
+    def state(self):
+        if self.accepted_at:
+            return "accepted"
+        if self.revoked_at:
+            return "revoked"
+        if self.expires_at <= timezone.now():
+            return "expired"
+        return "pending"
