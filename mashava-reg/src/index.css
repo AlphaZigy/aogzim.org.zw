@@ -733,4 +733,112 @@
       padding: 1.75rem;
     }
   }
+
+  /* --- the gate's answer ------------------------------------------------ */
+
+  /* Read from arm's length in sunlight: a full-colour border and a tinted
+     field, so the colour alone says yes or no before the words are read. */
+  .verdict {
+    width: 100%;
+    border: 2px solid;
+    border-radius: var(--radius-card);
+    padding: 1rem;
+    text-align: left;
+  }
+
+  .verdict-admitted {
+    border-color: var(--color-good);
+    background-color: rgba(74, 222, 128, 0.16);
+    background-color: color-mix(in srgb, var(--color-good) 16%, transparent);
+  }
+
+  .verdict-already {
+    border-color: var(--color-warn);
+    background-color: rgba(251, 191, 36, 0.16);
+    background-color: color-mix(in srgb, var(--color-warn) 16%, transparent);
+  }
+
+  .verdict-refused {
+    border-color: var(--color-bad);
+    background-color: rgba(248, 113, 113, 0.18);
+    background-color: color-mix(in srgb, var(--color-bad) 18%, transparent);
+  }
+
+  /* --- badges ----------------------------------------------------------- */
+
+  /* Black on white whatever the theme: they are printed, and on screen they
+     are a preview of the paper. 90 × 60 mm is the common holder size. */
+  .badge-sheet {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(18rem, 1fr));
+    gap: 0.75rem;
+  }
+
+  .badge {
+    display: flex;
+    align-items: center;
+    gap: 0.75rem;
+    min-height: 60mm;
+    border: 1px dashed #9aaaba;
+    border-radius: 0.5rem;
+    background: #ffffff;
+    color: #111111;
+    padding: 5mm;
+    break-inside: avoid;
+  }
+
+  .badge-event {
+    font-size: 0.6875rem;
+    font-weight: 700;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    color: #b45309;
+  }
+
+  .badge-name {
+    margin-top: 0.25rem;
+    font-size: 1.25rem;
+    font-weight: 800;
+    line-height: 1.15;
+    overflow-wrap: anywhere;
+  }
+
+  .badge-detail {
+    margin-top: 0.125rem;
+    font-size: 0.8125rem;
+    color: #374151;
+  }
+
+  .badge-ref {
+    margin-top: 0.375rem;
+    font-family: ui-monospace, monospace;
+    font-size: 0.75rem;
+    color: #374151;
+  }
+
+  @media print {
+    @page {
+      size: A4;
+      margin: 10mm;
+    }
+
+    body {
+      background: #ffffff !important;
+      color: #111111 !important;
+    }
+
+    .badge-sheet {
+      grid-template-columns: 90mm 90mm;
+      gap: 0;
+      justify-content: center;
+    }
+
+    .badge {
+      width: 90mm;
+      height: 60mm;
+      min-height: 0;
+      border-radius: 0;
+      border-color: #bbbbbb;
+    }
+  }
 }

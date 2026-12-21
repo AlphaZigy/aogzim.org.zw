@@ -6,7 +6,7 @@ side later cannot accidentally become world-readable by sharing a prefix. It
 also makes the split obvious in a log.
 """
 
-from django.urls import path
+from django.urls import include, path
 
 from payments import views as payment_views
 from registrations import views as registration_views
@@ -34,6 +34,8 @@ urlpatterns = [
     path("<int:event_id>/statistics/", views.EventStatistics.as_view(), name="statistics"),
     path("<int:event_id>/organisers/", views.EventOrganisers.as_view(), name="organisers"),
     path("<int:event_id>/team-roles/", views.TeamRoles.as_view(), name="team-roles"),
+    # The gate, attendance and badges live in their own app.
+    path("<int:event_id>/", include("checkin.urls")),
     path(
         "<int:event_id>/registrations/",
         registration_views.EventRegistrations.as_view(),

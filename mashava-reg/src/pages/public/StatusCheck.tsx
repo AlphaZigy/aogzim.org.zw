@@ -19,6 +19,7 @@ import { money, usePublicEvent } from '../../lib/events'
 import { useStatusLookup, type RegistrationRow } from '../../lib/registrations'
 import { Button, Card, EmptyState, Notice, PageTitle, TextField } from '../../components/ui'
 import PayButton from '../../components/PayButton'
+import { GatePass } from '../../components/QrCode'
 import StatusPills from '../../components/StatusPills'
 import PublicShell from '../../components/PublicShell'
 
@@ -142,6 +143,14 @@ export default function StatusCheck() {
                             {money(row.amount, row.currency)}
                           </span>
                         )}
+                      </div>
+
+                      <div className="mt-3 border-t border-line pt-3">
+                        <GatePass
+                          reference={row.reference}
+                          name={row.attendee_name}
+                          status={row.status}
+                        />
                       </div>
                     </Card>
                   ))}

@@ -62,6 +62,13 @@ const Profile = lazy(() => import('./pages/manage/Profile'))
 const PaymentsPicker = lazy(() =>
   import('./pages/manage/Payments').then((module) => ({ default: module.PaymentsPicker })),
 )
+// The camera library is only fetched by someone opening the gate.
+const CheckIn = lazy(() => import('./pages/manage/CheckIn'))
+const CheckInPicker = lazy(() =>
+  import('./pages/manage/CheckIn').then((module) => ({ default: module.CheckInPicker })),
+)
+const Attendance = lazy(() => import('./pages/manage/Attendance'))
+const Badges = lazy(() => import('./pages/manage/Badges'))
 
 export default function App() {
   return (
@@ -150,6 +157,38 @@ export default function App() {
                 element={
                   <Guarded permission="reports.view">
                     <Analytics />
+                  </Guarded>
+                }
+              />
+              <Route
+                path="events/:id/check-in"
+                element={
+                  <Guarded permission="checkin.scan">
+                    <CheckIn />
+                  </Guarded>
+                }
+              />
+              <Route
+                path="events/:id/attendance"
+                element={
+                  <Guarded permission="checkin.view">
+                    <Attendance />
+                  </Guarded>
+                }
+              />
+              <Route
+                path="events/:id/badges"
+                element={
+                  <Guarded permission="registrations.view">
+                    <Badges />
+                  </Guarded>
+                }
+              />
+              <Route
+                path="check-in"
+                element={
+                  <Guarded permission="checkin.scan">
+                    <CheckInPicker />
                   </Guarded>
                 }
               />

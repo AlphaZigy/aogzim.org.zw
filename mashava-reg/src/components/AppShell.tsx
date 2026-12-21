@@ -19,6 +19,7 @@ import {
   CalendarDays,
   ClipboardList,
   LogOut,
+  ScanLine,
   UserRound,
   Users,
   Wallet,
@@ -49,18 +50,30 @@ const ITEMS: Item[] = [
     icon: ClipboardList,
     permission: 'registrations.view',
   },
+  { to: '/manage/check-in', label: 'Check-in', short: 'Gate', icon: ScanLine, permission: 'checkin.scan' },
   { to: '/manage/payments', label: 'Payments', short: 'Money', icon: Wallet, permission: 'payments.view' },
   { to: '/manage/people', label: 'People', short: 'People', icon: Users, permission: 'users.view' },
 ]
 
+// More than five tabs on a phone and each is too narrow to hit reliably.
+const MAX_TABS = 5
+
 export default function AppShell() {
   const { user, can, signOut } = useAuth()
   const visible = ITEMS.filter((item) => can(item.permission))
+  // People is the one an administrator reaches for at a desk, not at a gate,
+  // so it is the tab that makes way; the header carries it instead.
+  const peopleInHeader = visible.length > MAX_TABS && visible.some((i) => i.to === '/manage/people')
+  const tabs = peopleInHeader
+    ? visible.filter((item) => item.to !== '/manage/people')
+    : visible
 
   return (
     <div className="min-h-[100svh] lg:flex">
       {/* --- sidebar, lg and up ------------------------------------------ */}
-      <nav className="hidden lg:flex lg:w-64 lg:shrink-0 lg:flex-col lg:border-r lg:border-line lg:px-4 lg:py-6">
+      {/* Everything but the page itself is hidden when printing — badges are
+          printed from here, and a sheet of them should be only badges. */}
+      <nav className="hidden lg:flex lg:w-64 lg:shrink-0 lg:flex-col lg:border-r lg:border-line lg:px-4 lg:py-6 print:hidden">
         <div className="mb-8">
           <BrandLink descriptor="Mashava Ultra" lead="system" to="/manage" />
         </div>
@@ -104,9 +117,18 @@ export default function AppShell() {
         <OfflineBanner />
 
         {/* --- header, below lg ----------------------------------------- */}
-        <header className="flex items-center justify-between gap-3 border-b border-line px-4 py-3 lg:hidden">
+        <header className="flex items-center justify-between gap-3 border-b border-line px-4 py-3 lg:hidden print:hidden">
           <BrandLink size="sm" descriptor="Mashava Ultra" lead="system" to="/manage" />
           <div className="flex items-center gap-1">
+            {peopleInHeader ? (
+              <NavLink
+                to="/manage/people"
+                className={({ isActive }) => `btn btn-quiet ${isActive ? 'nav-link-active' : ''}`}
+                aria-label="People"
+              >
+                <Users size={18} aria-hidden />
+              </NavLink>
+            ) : null}
             {/* Profile gets no tab of its own: six tabs on a phone leaves each
                 too narrow to hit reliably. It lives here, which is where a
                 person looks for themselves anyway. */}
@@ -128,7 +150,7 @@ export default function AppShell() {
           </div>
         </header>
 
-        <main className="flex-1 px-4 py-5 pb-24 md:px-6 lg:px-8 lg:py-10 lg:pb-10">
+        <main className="flex-1 px-4 py-5 pb-24 md:px-6 lg:px-8 lg:py-10 lg:pb-10 print:p-0">
           {/* Capped so a dashboard does not stretch to 3,000 pixels of table
               on a large monitor, which is unreadable in a different way from
               a cramped phone. */}
@@ -139,8 +161,8 @@ export default function AppShell() {
       </div>
 
       {/* --- tab bar, below lg ------------------------------------------- */}
-      <nav className="tab-bar lg:hidden" aria-label="Sections">
-        {visible.map((item) => (
+      <nav className="tab-bar lg:hidden print:hidden" aria-label="Sections">
+        {tabs.map((item) => (
           <NavLink
             key={item.to}
             to={item.to}

@@ -18,6 +18,7 @@ import { dateRange, money, type PublicEventDetail } from '../../lib/events'
 import type { Confirmation } from '../../lib/registrations'
 import { Card, Notice, PageTitle } from '../../components/ui'
 import PayButton from '../../components/PayButton'
+import { GatePass } from '../../components/QrCode'
 import StatusPills from '../../components/StatusPills'
 import PublicShell from '../../components/PublicShell'
 
@@ -83,6 +84,14 @@ export default function Confirmed({
                   {money(registration.amount, registration.currency)}
                 </span>
               ) : null}
+            </div>
+
+            <div className="mt-3 border-t border-line pt-3">
+              <GatePass
+                reference={registration.reference}
+                name={registration.attendee_name}
+                status={registration.status}
+              />
             </div>
 
             {registration.answers.length ? (

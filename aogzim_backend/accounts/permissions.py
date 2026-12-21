@@ -35,6 +35,8 @@ CATALOGUE = [
     ("registrations.create", "Register attendees", EVENTS, True),
     ("registrations.update", "Edit registrations", EVENTS, True),
     ("registrations.cancel", "Cancel registrations", EVENTS, True),
+    ("checkin.scan", "Check people in at the gate", EVENTS, True),
+    ("checkin.view", "See attendance", EVENTS, True),
     # --- payments and finance ----------------------------------------------
     ("payments.view", "View payments", FINANCE, True),
     ("payments.record_cash", "Record cash payments", FINANCE, True),
@@ -103,6 +105,7 @@ DEFAULT_ROLES = [
             "pricing.view", "pricing.manage",
             "fields.view", "fields.manage",
             "reports.view", "reports.export",
+            "checkin.scan", "checkin.view",
             "users.view", "users.create",
         ],
     },
@@ -139,6 +142,7 @@ DEFAULT_ROLES = [
             "pricing.view", "pricing.manage",
             "fields.view", "fields.manage",
             "reports.view", "reports.export",
+            "checkin.scan", "checkin.view",
         ],
     },
     {
@@ -163,8 +167,9 @@ DEFAULT_ROLES = [
         "slug": "registration-officer",
         "name": "Registration Desk",
         "description": (
-            "Registers attendees, searches registrations and records cash. "
-            "Deliberately without revenue, pricing or user management."
+            "Registers attendees, searches registrations, records cash and "
+            "checks people in. Deliberately without revenue, pricing or user "
+            "management."
         ),
         "kind": "event",
         "all_events": False,
@@ -172,6 +177,7 @@ DEFAULT_ROLES = [
             *_SEE_EVENT,
             "registrations.create", "registrations.update",
             "payments.record_cash",
+            "checkin.scan",
         ],
     },
     {
@@ -195,6 +201,18 @@ DEFAULT_ROLES = [
         "description": "Sees one event's statistics and exports permitted reports. Nothing else.",
         "kind": "event",
         "all_events": False,
-        "permissions": [*_SEE_EVENT, "reports.view", "reports.export"],
+        "permissions": [*_SEE_EVENT, "reports.view", "reports.export", "checkin.view"],
+    },
+    {
+        "slug": "gate",
+        "name": "Gate / Check-in",
+        "description": (
+            "Scans people in at the gate and finds them by name when a code "
+            "will not scan. Sees who is registered and who has arrived; "
+            "nothing about money."
+        ),
+        "kind": "event",
+        "all_events": False,
+        "permissions": [*_SEE_EVENT, "checkin.scan", "checkin.view"],
     },
 ]

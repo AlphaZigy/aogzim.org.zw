@@ -19,7 +19,10 @@ import {
   ChevronLeft,
   ClipboardList,
   HelpCircle,
+  IdCard,
+  ScanLine,
   Tag,
+  UserCheck,
   Users,
   Wallet,
 } from 'lucide-react'
@@ -122,6 +125,24 @@ export default function EventEditor() {
             <Link to={`/manage/events/${event.id}/registrations`} className="btn btn-secondary">
               <ClipboardList size={16} aria-hidden />
               {event.registration_count} registered
+            </Link>
+          ) : null}
+          {can('checkin.scan') ? (
+            <Link to={`/manage/events/${event.id}/check-in`} className="btn btn-secondary">
+              <ScanLine size={16} aria-hidden />
+              Check-in
+            </Link>
+          ) : null}
+          {can('checkin.view') ? (
+            <Link to={`/manage/events/${event.id}/attendance`} className="btn btn-secondary">
+              <UserCheck size={16} aria-hidden />
+              Attendance
+            </Link>
+          ) : null}
+          {can('registrations.view') ? (
+            <Link to={`/manage/events/${event.id}/badges`} className="btn btn-secondary">
+              <IdCard size={16} aria-hidden />
+              Badges
             </Link>
           ) : null}
           {event.is_active ? <Pill tone="good">Active</Pill> : <Pill tone="quiet">Archived</Pill>}
