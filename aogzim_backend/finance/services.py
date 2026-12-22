@@ -351,6 +351,107 @@ def money(value):
 
 
 
+def variance(event, books=None):
+    """
+    Target, projected and actual, per tender — the three numbers a treasurer
+    and the events team compare after an event, and the gaps between them.
+
+    Spending:  target (set before), projected (approved budget lines),
+               actual (paid out).
+    Income:    target (set before), projected (received so far plus
+               registration fees still owed), actual (received).
+
+    Each tender stands alone: there are no exchange rates in these books.
+    """
+    from registrations.models import Registration
+
+    from .models import BudgetTarget
+
+    books = books or summary(event)
+    targets = {t.tender: t for t in BudgetTarget.objects.filter(event=event)}
+    owed = Decimal(0)
+    if event.payment_required:
+        owed = (
+            Registration.objects.filter(event=event)
+            .exclude(status=Registration.Status.CANCELLED)
+            .filter(payment_status__in=[Registration.PaymentStatus.PENDING, Registration.PaymentStatus.FAILED])
+            .aggregate(total=Sum("amount"))["total"]
+            or Decimal(0)
+        )
+
+    rows = {r["tender"]: r for r in books["tenders"]}
+    order = {code: index for index, code in enumerate(tender_codes())}
+    tenders_used = set(rows) | set(targets) | ({event.currency} if owed else set())
+
+    def gap(a, b):
+        return money(Decimal(a) - Decimal(b)) if a is not None and b is not None else None
+
+    def share(a, b):
+        b = Decimal(b or 0)
+        return round(float((Decimal(a) - b) / b * 100), 1) if b else None
+
+    result = []
+    for tender in sorted(tenders_used, key=lambda t: (order.get(t, 99), t)):
+        row = rows.get(tender, {})
+        target = targets.get(tender)
+        actual_in = Decimal(row.get("income", 0))
+        projected_in = actual_in + (owed if tender == event.currency else 0)
+        actual_out = Decimal(row.get("paid", 0))
+        projected_out = Decimal(row.get("budget_approved", 0))
+        target_in = target.income if target else None
+        target_out = target.spend if target else None
+        result.append(
+            {
+                "tender": tender,
+                "income": {
+                    "target": money(target_in) if target else None,
+                    "projected": money(projected_in),
+                    "actual": money(actual_in),
+                    "projected_vs_target": gap(projected_in, target_in),
+                    "actual_vs_projected": gap(actual_in, projected_in),
+                    "actual_vs_target": gap(actual_in, target_in),
+                    "actual_vs_target_pct": share(actual_in, target_in) if target else None,
+                },
+                "spend": {
+                    "target": money(target_out) if target else None,
+                    "projected": money(projected_out),
+                    "proposed": row.get("budget_proposed", "0.00"),
+                    "actual": money(actual_out),
+                    "projected_vs_target": gap(projected_out, target_out),
+                    "actual_vs_projected": gap(actual_out, projected_out),
+                    "actual_vs_target": gap(actual_out, target_out),
+                    "actual_vs_target_pct": share(actual_out, target_out) if target else None,
+                    "over_target": bool(target and target_out and projected_out > target_out),
+                },
+                "net": {
+                    "target": gap(target_in, target_out) if target else None,
+                    "projected": money(projected_in - projected_out),
+                    "actual": money(actual_in - actual_out),
+                },
+                "set_by": target.set_by.get_full_name() if target and target.set_by_id else "",
+                "set_at": target.set_at.isoformat() if target else None,
+            }
+        )
+    return result
+
+
+def set_target(*, event, tender, income, spend, user):
+    from .models import BudgetTarget
+
+    check_tender(tender)
+    if income < 0 or spend < 0:
+        raise Refused("A target cannot be negative.", "negative")
+    target = BudgetTarget.objects.filter(event=event, tender=tender).first()
+    before = (money(target.income), money(target.spend)) if target else None
+    if target is None:
+        target = BudgetTarget(event=event, tender=tender)
+    target.income = income
+    target.spend = spend
+    target.set_by = user
+    target.save()
+    return target, before
+
+
 def summary(event):
     """
     Money in and out for one event, per tender, never converted.

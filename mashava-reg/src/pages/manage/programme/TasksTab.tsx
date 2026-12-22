@@ -20,7 +20,7 @@ import {
   type TaskInput,
 } from '../../../lib/operations'
 import { today } from '../../../lib/finance'
-import { Button, Card, EmptyState, Notice, Pill, SelectField, Sheet, Skeleton, Tabs, TextAreaField, TextField } from '../../../components/ui'
+import { Button, Card, EmptyState, Notice, Pill, SelectField, Sheet, Skeleton, Switch, Tabs, TextAreaField, TextField } from '../../../components/ui'
 import { problemOf } from '../books/shared'
 
 export default function TasksTab({ eventId, canManage, meetingId }: { eventId: number; canManage: boolean; meetingId?: number }) {
@@ -119,6 +119,44 @@ export default function TasksTab({ eventId, canManage, meetingId }: { eventId: n
   )
 }
 
+/** "Cannot start until these are done" — ticked from the event's other tasks. */
+function WaitsFor({ tasks, value, onChange }: { tasks: Task[]; value: number[]; onChange: (next: number[]) => void }) {
+  const [query, setQuery] = useState('')
+  const shown = tasks
+    .filter((t) => value.includes(t.id) || !query || t.title.toLowerCase().includes(query.toLowerCase()))
+    .slice(0, 40)
+  if (!tasks.length) return null
+  return (
+    <fieldset>
+      <legend className="text-sm font-semibold">Waits for</legend>
+      <p className="text-[0.8125rem] text-muted">Tick what must be done before this can start.</p>
+      {tasks.length > 8 ? (
+        <div className="mt-2">
+          <TextField label="Find a task" value={query} onChange={(e) => setQuery(e.target.value)} />
+        </div>
+      ) : null}
+      <ul className="mt-2 max-h-56 space-y-1 overflow-y-auto rounded-lg border border-line p-2">
+        {shown.map((t) => (
+          <li key={t.id}>
+            <label className="flex items-start gap-2 text-sm">
+              <input
+                type="checkbox"
+                className="mt-1"
+                checked={value.includes(t.id)}
+                onChange={(e) => onChange(e.target.checked ? [...value, t.id] : value.filter((id) => id !== t.id))}
+              />
+              <span>
+                {t.title}
+                {t.due_on ? <span className="text-muted"> · due {formatDay(t.due_on)}</span> : null}
+              </span>
+            </label>
+          </li>
+        ))}
+      </ul>
+    </fieldset>
+  )
+}
+
 function dueState(task: Task): 'bad' | 'warn' | 'quiet' {
   if (!task.due_on) return 'quiet'
   const now = today()
@@ -128,11 +166,25 @@ function dueState(task: Task): 'bad' | 'warn' | 'quiet' {
   return task.due_on <= soon.toISOString().slice(0, 10) ? 'warn' : 'quiet'
 }
 
-const BLANK: TaskInput = { title: '', details: '', category: 'other', assignee: null, assignee_name: '', due_on: null, meeting: null }
+const BLANK: TaskInput = {
+  title: '',
+  details: '',
+  category: 'other',
+  assignee: null,
+  assignee_name: '',
+  due_on: null,
+  starts_on: null,
+  is_milestone: false,
+  progress: 0,
+  depends_on: [],
+  meeting: null,
+}
 
 export function TaskSheet({ eventId, meta, task, meetingId, onClose }: { eventId: number; meta: ProgrammeMeta; task: Task | 'new' | null; meetingId?: number; onClose: () => void }) {
   const save = useSaveTask(eventId)
   const remove = useRemoveTask(eventId)
+  const { data: allTasks } = useTasks(eventId)
+  const [planOpen, setPlanOpen] = useState(false)
   const [form, setForm] = useState<TaskInput>(BLANK)
   const [openFor, setOpenFor] = useState<number | 'new' | undefined>(undefined)
   const [problem, setProblem] = useState('')
@@ -145,9 +197,23 @@ export function TaskSheet({ eventId, meta, task, meetingId, onClose }: { eventId
     if (task === 'new') {
       setForm({ ...BLANK, meeting: meetingId ?? null })
       setSomeoneElse(false)
+      setPlanOpen(false)
     } else {
-      setForm({ title: task.title, details: task.details, category: task.category, assignee: task.assignee, assignee_name: task.assignee_name, due_on: task.due_on, meeting: task.meeting })
+      setForm({
+        title: task.title,
+        details: task.details,
+        category: task.category,
+        assignee: task.assignee,
+        assignee_name: task.assignee_name,
+        due_on: task.due_on,
+        starts_on: task.starts_on,
+        is_milestone: task.is_milestone,
+        progress: task.progress,
+        depends_on: task.depends_on,
+        meeting: task.meeting,
+      })
       setSomeoneElse(!task.assignee && Boolean(task.assignee_name))
+      setPlanOpen(Boolean(task.starts_on || task.is_milestone || task.depends_on.length || task.progress))
     }
   }
 
@@ -210,6 +276,48 @@ export function TaskSheet({ eventId, meta, task, meetingId, onClose }: { eventId
         <button type="button" className="text-sm text-primary hover:underline" onClick={() => setSomeoneElse(!someoneElse)}>
           {someoneElse ? 'Choose someone on the team instead' : 'Someone without an account?'}
         </button>
+
+        {/* The planning timeline's extras, folded away for a quick task. */}
+        <div className="border-t border-line pt-3">
+          <button type="button" className="text-sm font-semibold text-primary hover:underline" onClick={() => setPlanOpen(!planOpen)}>
+            {planOpen ? 'Hide the planning details' : 'Planning: start date, milestone, progress, waits for…'}
+          </button>
+          {planOpen ? (
+            <div className="mt-3 space-y-4">
+              <Switch
+                label="Milestone"
+                description="A day that marks something reached, like “venue confirmed”. It has a date but no length."
+                checked={form.is_milestone}
+                onChange={(next) => setForm({ ...form, is_milestone: next, starts_on: next ? null : form.starts_on })}
+              />
+              {!form.is_milestone ? (
+                <div className="grid grid-cols-2 gap-3">
+                  <TextField
+                    label="Starts"
+                    type="date"
+                    value={form.starts_on ?? ''}
+                    max={form.due_on ?? undefined}
+                    onChange={(e) => setForm({ ...form, starts_on: e.target.value || null })}
+                  />
+                  <SelectField
+                    label="How far along"
+                    value={form.progress}
+                    onChange={(e) => setForm({ ...form, progress: Number(e.target.value) })}
+                  >
+                    {[0, 10, 25, 50, 75, 90].map((value) => (
+                      <option key={value} value={value}>{value === 0 ? 'Not started' : `${value}%`}</option>
+                    ))}
+                  </SelectField>
+                </div>
+              ) : null}
+              <WaitsFor
+                tasks={(allTasks ?? []).filter((t) => task === 'new' || t.id !== task?.id)}
+                value={form.depends_on}
+                onChange={(depends_on) => setForm({ ...form, depends_on })}
+              />
+            </div>
+          ) : null}
+        </div>
       </div>
     </Sheet>
   )

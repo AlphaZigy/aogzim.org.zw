@@ -120,6 +120,20 @@ class Event(models.Model):
         "is still being planned.",
     )
 
+    # --- closing the books ---------------------------------------------------
+    # Once the treasurer closes the books, nothing about the event's money or
+    # registrations changes again (events/locks.py). Only the system
+    # administrator can reopen them, with a reason that is audited.
+    books_closed_at = models.DateTimeField(null=True, blank=True)
+    books_closed_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="+",
+    )
+    books_close_note = models.CharField(max_length=300, blank=True)
+
     created_by = models.ForeignKey(
         settings.AUTH_USER_MODEL,
         on_delete=models.SET_NULL,
@@ -225,6 +239,36 @@ class Event(models.Model):
 
 class PriceUnavailable(Exception):
     """Raised when a paid event cannot price a category on a given date."""
+
+
+class Review(models.Model):
+    """
+    What the team says about how the event went — the words that go into the
+    close-out report beside the numbers.
+
+    The variance notes explain the money: why the budget lines came out above
+    or below the target, why spending differed from what was approved. The
+    lessons and recommendations are for whoever runs the next one.
+    """
+
+    event = models.OneToOneField(Event, on_delete=models.CASCADE, related_name="review")
+    projected_vs_target = models.TextField(blank=True)
+    actual_vs_projected = models.TextField(blank=True)
+    actual_vs_target = models.TextField(blank=True)
+    income_note = models.TextField(blank=True)
+    went_well = models.TextField(blank=True)
+    lessons = models.TextField(blank=True)
+    recommendations = models.TextField(blank=True)
+    updated_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, related_name="+"
+    )
+    updated_at = models.DateTimeField(auto_now=True)
+
+    MONEY_NOTES = ["projected_vs_target", "actual_vs_projected", "actual_vs_target", "income_note"]
+    TEAM_NOTES = ["went_well", "lessons", "recommendations"]
+
+    def __str__(self):
+        return f"Review of {self.event}"
 
 
 def series_of(name):

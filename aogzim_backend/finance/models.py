@@ -281,3 +281,39 @@ class Payout(Voidable):
 
     def __str__(self):
         return f"{self.line.tender} {self.amount} to {self.paid_to}"
+
+
+# ------------------------------------------------------------------- targets --
+
+
+class BudgetTarget(models.Model):
+    """
+    What the event set out to raise and to spend, per tender — the yardstick the
+    budget lines (projected) and payouts (actual) are measured against. Set
+    before the event, and changed only with a record of what it was.
+    """
+
+    event = models.ForeignKey("events.Event", on_delete=models.PROTECT, related_name="budget_targets")
+    tender = models.CharField(max_length=8)
+    income = models.DecimalField(
+        max_digits=12, decimal_places=2, default=0, help_text="What the event aims to bring in."
+    )
+    spend = models.DecimalField(
+        max_digits=12, decimal_places=2, default=0, help_text="What the event aims to spend, at most."
+    )
+    set_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, related_name="+"
+    )
+    set_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ["event", "tender"]
+        constraints = [
+            models.UniqueConstraint(fields=["event", "tender"], name="one_budget_target_per_tender"),
+            models.CheckConstraint(
+                condition=Q(income__gte=0) & Q(spend__gte=0), name="budget_target_not_negative"
+            ),
+        ]
+
+    def __str__(self):
+        return f"{self.event} {self.tender}: in {self.income}, out {self.spend}"

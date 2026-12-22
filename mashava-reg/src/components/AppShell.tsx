@@ -17,6 +17,7 @@ import { NavLink, Outlet } from 'react-router-dom'
 import {
   CalendarDays,
   Church,
+  Contact,
   House,
   LogOut,
   UserRound,
@@ -49,6 +50,7 @@ const ITEMS: Item[] = [
   { to: '/manage', label: 'Home', short: 'Home', icon: House, permission: '' },
   { to: '/manage/events', label: 'Events', short: 'Events', icon: CalendarDays, permission: 'events.view' },
   { to: '/manage/people', label: 'People', short: 'People', icon: Users, permission: 'users.view' },
+  { to: '/manage/contacts', label: 'Contacts', short: 'Contacts', icon: Contact, permission: 'directory.view' },
   { to: '/manage/ministries', label: 'Ministries', short: 'Ministries', icon: Church, permission: 'org.manage' },
 ]
 

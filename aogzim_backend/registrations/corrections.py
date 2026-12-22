@@ -80,6 +80,11 @@ def correct(registration, changes, *, user, reason, region_locked=False):
     Applies `changes` ({field: new value}, already validated for type) and
     returns the `Correction` rows written — empty when nothing differed.
     """
+    from events.locks import check_open
+
+    # The history rows are written in bulk, which skips the model-level guard,
+    # and the name itself lives on the attendee: so ask here, first.
+    check_open(registration.event_id)
     reason = " ".join((reason or "").split())
     if not reason:
         raise CorrectionRefused("Say why — the reason stays with the correction.", "reason")

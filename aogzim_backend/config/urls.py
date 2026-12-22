@@ -24,6 +24,7 @@ urlpatterns = [
     path(f"{PREFIX}registrations/", include("registrations.urls")),
     path(f"{PREFIX}payments/", include("payments.urls")),
     path(f"{PREFIX}org/", include("org.urls")),
+    path(f"{PREFIX}directory/", include("directory.urls")),
     path(f"{PREFIX}", include("messaging.urls")),
 ]
 

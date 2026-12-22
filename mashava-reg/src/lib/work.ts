@@ -47,7 +47,14 @@ export type EventWork = {
     verify: boolean
     open_close: boolean
     team: boolean
+    /** The treasurer's: finance.close. */
+    close_books: boolean
+    /** The close-out report: reports.financial. */
+    closeout: boolean
   }
+  books_closed: boolean
+  /** The event's last day is behind us. */
+  has_ended: boolean
   people?: { registered: number; unpaid: number; confirmed: number; capacity: number | null }
   money?: {
     received: Totals

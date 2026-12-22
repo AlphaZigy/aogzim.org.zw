@@ -30,10 +30,11 @@ deployed separately and are not covered here, apart from section 4 and 6.
 Most deploys are this, and nothing more. The long sections below are for a
 first install or for when something goes wrong.
 
-1. **Back up the database first**, on the server:
+1. **Back up the database first**, on the server (once the backup commands
+   are deployed; before that, the `sqlite3 … ".backup …"` line):
 
    ```bash
-   sqlite3 /home/aogzimorg/api/db.sqlite3 ".backup /home/aogzimorg/backups/api-before-$(date +%F).sqlite3"
+   cd /home/aogzimorg/api && /home/aogzimorg/virtualenv/api/3.12/bin/python manage.py backup_data
    ```
 
 2. **Upload the API code** — the folders and files listed in section 1,
@@ -78,7 +79,7 @@ from `aogzim_backend/` to `/home/aogzimorg/api`, overwriting what is there:
 
 ```
 accounts/   audit/      checkin/    common/     config/
-events/     finance/    hymnal/     logistics/  messaging/
+directory/  events/     finance/    hymnal/     logistics/  messaging/
 org/        payments/   programme/  registrations/
 templates/
 
@@ -402,6 +403,11 @@ EcoCash to the church's number; organisers record both in the portal under
   when and why, on the registration and in the audit log. The category and
   price cannot be "corrected".
 
+Before an event, the treasurer sets **targets** per tender (Books → Targets):
+what the event aims to raise and to spend. The tab then shows target,
+projected and actual side by side, with the gaps in words, and the notes on
+why they differ go into the close-out report (see "After an event" below).
+
 The release that introduced this adds two Python packages (ReportLab and
 openpyxl — `pip install -r requirements.txt` covers them) and a migration
 that numbers every payment already paid, in the order it was paid.
@@ -509,22 +515,148 @@ gateway whenever a payment is looked at — but the member waits instead of
 being told at once. Check the URL is public, HTTPS, and exactly
 `https://api.aogzim.org.zw/payments/webhook/paynow/`.
 
-## Backups
+## Backups, restore tests and monitoring
 
-`db.sqlite3` holds every tester sign-up, hymn correction, registration and
-payment. It is one file — copy it off the server on a schedule, as a cPanel
-cron job:
+The database holds every registration, payment and receipt — public money.
+Three commands look after it. Each works the same on SQLite and on MySQL,
+because the backup is the records themselves, not a copy of a database file.
 
-```bash
-sqlite3 /home/aogzimorg/api/db.sqlite3 ".backup /home/aogzimorg/backups/api-$(date +%F).sqlite3"
+| Command | What it does |
+| --- | --- |
+| `backup_data` | Writes every record to `BACKUP_DIR` as `aogzim-YYYYMMDD-HHMMSS.json.gz`, with a manifest beside it: a SHA-256 checksum, the row count of every table, and the audit log's latest entry. Keeps the newest `BACKUP_KEEP` (14). |
+| `check_backup` | Proves the newest backup restores. Checks the checksum, builds a scratch database, loads the backup into it, and checks that every table has the same count and that the audit chain is unbroken up to the same entry. Takes under a minute; the live database is never touched. |
+| `monitor` | Checks backups, the last restore test, the audit chain, email and disk, and the money: EcoCash waiting more than 3 days, cash not handed in after 3 days, books still open 14 days after an event. Emails `MONITOR_EMAILS` only when something **changes**, so a warning is sent once, not every hour. |
+
+Settings in `.env` (see `.env.production.example`):
+
+```ini
+BACKUP_DIR=/home/aogzimorg/backups/api
+BACKUP_KEEP=14
+MONITOR_EMAILS=developer@example.org,treasurer@aogzim.org.zw
 ```
 
-`.backup` rather than `cp`: a plain copy of a file being written mid-transaction
-can capture a torn page, and the copy then looks fine until the day you need it.
+**cPanel cron jobs** (Cron Jobs → Add New), each starting with
+`cd /home/aogzimorg/api && /home/aogzimorg/virtualenv/api/3.12/bin/python manage.py`:
 
-Section 11.4 of the specification asks for more than a dump that is assumed to
-work — restore one occasionally and run `python manage.py check` against it. A
-backup nobody has ever restored is a hope, not a backup.
+| When | Command | cron |
+| --- | --- | --- |
+| Daily, 02:00 | `backup_data` | `0 2 * * *` |
+| Sundays, 03:00 | `check_backup` | `0 3 * * 0` |
+| Every hour | `monitor` | `0 * * * *` |
+| Mondays, 07:00 | `monitor --report` (the full state, even when nothing changed — proof the monitor itself is alive) | `0 7 * * 1` |
+
+For example:
+
+```bash
+0 2 * * * cd /home/aogzimorg/api && /home/aogzimorg/virtualenv/api/3.12/bin/python manage.py backup_data
+```
+
+The system console's **Health** page shows the last backup and the last
+restore test; both turn red when they are older than they should be.
+
+**Off the server.** A backup on the same disk dies with the disk, or with the
+hosting account. Once a week, download the newest `.json.gz` and its
+`.manifest.json` from `BACKUP_DIR` (cPanel File Manager, or
+`scp aogzimorg@server:backups/api/aogzim-*.json.gz .`) and keep them on church
+storage, not a personal laptop alone. If the host offers its own backups
+(JetBackup), keep those switched on too: they are a second net, not a
+replacement.
+
+**The backups contain people's names, phone numbers and payments.** Keep them
+where only the developer and the treasurer can reach them. Never in
+`public_html`, never in the git repository (`backups/` and `*.json.gz` are in
+`.gitignore`), never emailed.
+
+### Restoring
+
+Restore into a **new, empty** database, never over the live one.
+
+```bash
+source /home/aogzimorg/virtualenv/api/3.12/bin/activate
+cd /home/aogzimorg/api
+python manage.py check_backup /home/aogzimorg/backups/api/aogzim-20270105-020000.json.gz   # prove it first
+
+# Point DATABASE_URL in .env at the new, empty database, then:
+python manage.py migrate
+python manage.py flush --noinput          # migrate seeds some rows; the backup brings its own
+python manage.py loaddata /home/aogzimorg/backups/api/aogzim-20270105-020000.json.gz
+python manage.py seed_rbac
+python manage.py verify_audit             # the chain must check out to the same entry as the manifest
+touch tmp/restart.txt
+```
+
+Compare `verify_audit`'s last entry with `audit.head_seq` in the backup's
+`.manifest.json`, and with the last emailed audit seal: everything after the
+backup is lost, and the seal shows how much. Write down what happened and tell
+the treasurer.
+
+## After an event: closing the books
+
+When an event is over, its home page shows **After the event** to the
+treasurer and the events team:
+
+1. It lists, in sentences, what still stands in the way: payments waiting,
+   cash not handed in, collections unverified, budget lines undecided.
+2. When nothing does, the treasurer taps **Close the books**. From then on no
+   payment, collection, donation, budget line, payout or target on that event
+   can be added, changed or voided — not in the portal, not in the console,
+   not by a script. Registrations' names can no longer be corrected either.
+3. The **close-out report** (PDF on the letterhead: who came, the money per
+   tender, budget against target with the treasurer's notes, the plan, and the
+   review) then prints as final rather than draft, for signing.
+
+Only the system administrator (superuser) can reopen closed books, from the
+event's home page, with a reason. The reason and the name go into the audit
+log. `monitor` reminds the treasurer about books still open 14 days after an
+event.
+
+## Going live: the pilot event
+
+Run one real, small event end to end before the big conventions. Tick each
+line; a line that cannot be ticked is a reason to wait.
+
+**Before registration opens**
+
+- [ ] Switch to MySQL (section 3, "The database"): create the database and
+      user in cPanel, put `DATABASE_URL=mysql://…` in `.env`, then
+      `migrate`, `seed_rbac`, and restore the current data into it as in
+      "Restoring" above. Check counts in the console.
+- [ ] Cron jobs in place: backup, restore test, monitor, weekly report, audit
+      seal. Run each by hand once and read its output.
+- [ ] `check_backup` passes, and the Health page is all green.
+- [ ] The treasurer and one events team member receive the audit seal email
+      and the monitor email.
+- [ ] The EcoCash number is set for the event, from its first day of use.
+- [ ] Prices, categories and dates checked by the events team on the public
+      page.
+- [ ] Each organiser has signed in once on their own phone.
+
+**The money, end to end** (with small real amounts, then voided)
+
+- [ ] An organiser records a cash payment; the member gets a receipt number;
+      the payment shows under the organiser's "cash I hold".
+- [ ] The organiser hands the cash in; the treasurer ticks it; it moves to
+      verified.
+- [ ] An organiser captures an EcoCash payment with a real transaction ID; the
+      treasurer finds it on the statement and ticks it. The same ID a second
+      time is refused.
+- [ ] A collection and a donation are recorded and verified by a different
+      person than the one who recorded them.
+- [ ] A budget line is proposed, approved and paid; the payout appears in the
+      summary.
+- [ ] A name is corrected; the old name, who and why show in the history.
+- [ ] One of the above is voided with a reason; it stays visible, struck out,
+      and leaves the totals.
+- [ ] The treasurer's report and the close-out report download, and their
+      figures match the summary screen to the cent, tender by tender.
+
+**Afterwards**
+
+- [ ] The church's finance person reviews the treasurer's report and the
+      close-out report against the cash counted and the EcoCash statement,
+      and signs them. Their questions become fixes before the next event.
+- [ ] The treasurer closes the books; a change after closing is refused.
+- [ ] Next Sunday's `check_backup` passes with the event in it.
 
 ---
 

@@ -21,6 +21,8 @@ the same whichever screen asked.
     POST finance/budget/<pk>/payouts/          finance.pay
     POST finance/payouts/<pk>/void/            finance.pay
     GET  finance/summary/                      reports.financial
+    GET  finance/targets/                      finance.view     (with variance)
+    PUT  finance/targets/                      finance.budget   {tender, income, spend}
 """
 
 from django.conf import settings
@@ -533,4 +535,44 @@ class Summary(EventScopedView):
         return Response(
             {"event": {"id": event.pk, "name": event.name, "code": event.code}, **services.summary(event)}
         )
+
+
+# ------------------------------------------------------------------- targets --
+
+
+class TargetInput(serializers.Serializer):
+    tender = serializers.CharField(max_length=8)
+    income = serializers.DecimalField(min_value=0, **MONEY)
+    spend = serializers.DecimalField(min_value=0, **MONEY)
+
+
+class Targets(EventScopedView):
+    """Target, projected and actual per tender; setting a tender's targets."""
+
+    permission_classes = [method_permissions(GET="finance.view", PUT="finance.budget")]
+
+    def get(self, request, event_id):
+        return Response({"tenders": services.variance(self.get_event())})
+
+    def put(self, request, event_id):
+        event = self.get_event()
+        data = TargetInput(data=request.data)
+        data.is_valid(raise_exception=True)
+        values = data.validated_data
+        try:
+            target, before = services.set_target(event=event, user=request.user, **values)
+        except Refused as error:
+            return refused(error)
+        now = (services.money(target.income), services.money(target.spend))
+        if before != now:
+            record(
+                "finance.target",
+                f"{name(request.user)} set the {target.tender} targets of {event.name}: "
+                f"income {now[0]}, spending {now[1]}.",
+                request=request,
+                event=event,
+                target=target,
+                changes={"income, spending": [list(before) if before else None, list(now)]},
+            )
+        return Response({"tenders": services.variance(event)})
 

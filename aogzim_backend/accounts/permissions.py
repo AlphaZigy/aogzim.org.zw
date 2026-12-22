@@ -54,6 +54,8 @@ CATALOGUE = [
     ("finance.budget", "Plan budget lines", FINANCE, True),
     ("finance.approve", "Approve budget lines and verify collections", FINANCE, True),
     ("finance.pay", "Record payments to suppliers", FINANCE, True),
+    # Closing is final: only the system administrator can reopen.
+    ("finance.close", "Close an event's books", FINANCE, True),
     # --- running the event ------------------------------------------------
     ("logistics.view", "See the storeroom, equipment and meals", OPERATIONS, True),
     ("logistics.manage", "Run the storeroom, equipment and meals", OPERATIONS, True),
@@ -75,6 +77,9 @@ CATALOGUE = [
     ("roles.manage", "Give people their roles and duties", ADMIN, False),
     ("audit.view", "View the audit log", ADMIN, False),
     ("org.manage", "Manage ministries, regions and assemblies", ADMIN, False),
+    # The church's contacts: suppliers, venues, speakers, transport.
+    ("directory.view", "See the contacts directory", ADMIN, False),
+    ("directory.manage", "Keep the contacts directory", ADMIN, False),
 ]
 
 CODES = [code for code, _label, _group, _scoped in CATALOGUE]
@@ -94,7 +99,10 @@ _OPERATIONS = [
 ]
 
 # Everything about an event's books, for the treasurers.
-_BOOKS = ["finance.view", "finance.record", "finance.budget", "finance.approve", "finance.pay"]
+_BOOKS = [
+    "finance.view", "finance.record", "finance.budget", "finance.approve", "finance.pay",
+    "finance.close",
+]
 
 # What an organiser does for the people they look after: register them,
 # correct their details (every correction is recorded), take their cash,
@@ -169,6 +177,7 @@ DEFAULT_ROLES = [
             "roles.manage",
             "audit.view",
             "org.manage",
+            "directory.view", "directory.manage",
         ],
     },
     {
@@ -188,6 +197,7 @@ DEFAULT_ROLES = [
             *_BOOKS,
             "logistics.view",
             "audit.view",
+            "directory.view",
         ],
     },
     # --- event roles -------------------------------------------------------

@@ -5,7 +5,7 @@ repairs; every edit is audited with a reason (config/admin_audit.py).
 
 from django.contrib import admin
 
-from .models import Meeting, Session, Slot, Task
+from .models import Meeting, PlanTemplate, PlanTemplateItem, Session, Slot, Task
 
 
 class SlotInline(admin.TabularInline):
@@ -30,3 +30,14 @@ class TaskAdmin(admin.ModelAdmin):
 class MeetingAdmin(admin.ModelAdmin):
     list_display = ("title", "held_on", "event")
     list_filter = ("event",)
+
+
+class PlanTemplateItemInline(admin.TabularInline):
+    model = PlanTemplateItem
+    extra = 0
+
+
+@admin.register(PlanTemplate)
+class PlanTemplateAdmin(admin.ModelAdmin):
+    list_display = ("name", "is_active", "created_by", "created_at")
+    inlines = [PlanTemplateItemInline]

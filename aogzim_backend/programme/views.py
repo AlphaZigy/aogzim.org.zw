@@ -12,6 +12,9 @@ Programme, tasks and minutes over HTTP.
     PATCH  programme/tasks/<pk>/              tasks.manage
     DELETE programme/tasks/<pk>/              tasks.manage
     POST   programme/tasks/<pk>/done/         the assignee, or tasks.manage
+    GET    programme/timeline/                programme.view   (with the templates)
+    POST   programme/plan/apply/              tasks.manage     {template}
+    POST   programme/plan/save/               tasks.manage     {name, description}
     GET    programme/meetings/                programme.view
     POST   programme/meetings/                programme.manage
     GET    programme/meetings/<pk>/           programme.view
@@ -36,7 +39,7 @@ from events.models import Event, EventUserAssignment
 from events.views import EventScopedView
 from org.models import Region
 
-from .models import Meeting, Session, Slot, Task
+from .models import Meeting, PlanTemplate, Session, Slot, Task
 
 # Offered as suggestions; any other role can be typed.
 ROLES = [
@@ -276,6 +279,10 @@ def task_out(task, user=None):
         "who": task.who,
         "mine": user is not None and task.assignee_id == user.pk,
         "due_on": stamp(task.due_on),
+        "starts_on": stamp(task.starts_on),
+        "is_milestone": task.is_milestone,
+        "progress": 100 if task.done_at else task.progress,
+        "depends_on": [d.pk for d in task.depends_on.all()],
         "meeting": task.meeting_id,
         "meeting_title": str(task.meeting) if task.meeting_id else "",
         "done": task.done_at is not None,
@@ -287,7 +294,11 @@ def task_out(task, user=None):
 
 
 def tasks(event):
-    return Task.objects.filter(event=event).select_related("assignee", "done_by", "created_by", "meeting")
+    return (
+        Task.objects.filter(event=event)
+        .select_related("assignee", "done_by", "created_by", "meeting")
+        .prefetch_related("depends_on")
+    )
 
 
 class TaskInput(serializers.Serializer):
@@ -297,7 +308,43 @@ class TaskInput(serializers.Serializer):
     assignee = serializers.IntegerField(required=False, allow_null=True, default=None)
     assignee_name = serializers.CharField(max_length=150, required=False, allow_blank=True, default="")
     due_on = serializers.DateField(required=False, allow_null=True, default=None)
+    starts_on = serializers.DateField(required=False, allow_null=True, default=None)
+    is_milestone = serializers.BooleanField(required=False, default=False)
+    progress = serializers.IntegerField(min_value=0, max_value=100, required=False, default=0)
+    depends_on = serializers.ListField(child=serializers.IntegerField(), required=False, default=list)
     meeting = serializers.IntegerField(required=False, allow_null=True, default=None)
+
+    def validate(self, data):
+        start, due = data.get("starts_on"), data.get("due_on")
+        if start and due and start > due:
+            raise serializers.ValidationError({"starts_on": "The start is after the due date."})
+        if data.get("is_milestone") and not due and "due_on" in data:
+            raise serializers.ValidationError({"due_on": "A milestone needs its date."})
+        return data
+
+
+def split_waits(event, values):
+    """Pulls "waits for" out of the values, as this event's tasks."""
+    if "depends_on" not in values:
+        return values, None
+    ids = values.pop("depends_on")
+    found = list(Task.objects.filter(event=event, pk__in=ids))
+    if len(found) != len(set(ids)):
+        raise serializers.ValidationError({"depends_on": "Some of those tasks are not on this event."})
+    return values, found
+
+
+def set_waits(task, waits):
+    from .planning import PlanRefused, check_no_circle
+
+    try:
+        check_no_circle(task, waits)
+    except PlanRefused as error:
+        raise serializers.ValidationError({"depends_on": str(error)}) from error
+    before = sorted(d.title for d in task.depends_on.all())
+    task.depends_on.set(waits)
+    after = sorted(w.title for w in waits)
+    return {"waits for": [before, after]} if before != after else {}
 
 
 def resolve_task(event, values):
@@ -331,10 +378,13 @@ class Tasks(EventScopedView):
         event = self.get_event()
         data = TaskInput(data=request.data)
         data.is_valid(raise_exception=True)
-        values = resolve_task(event, dict(data.validated_data))
+        values, waits = split_waits(event, resolve_task(event, dict(data.validated_data)))
         if not values.get("assignee") and not values.get("assignee_name", "").strip():
             raise serializers.ValidationError({"assignee": "Say who is doing it."})
-        task = Task.objects.create(event=event, created_by=request.user, **values)
+        with transaction.atomic():
+            task = Task.objects.create(event=event, created_by=request.user, **values)
+            if waits:
+                set_waits(task, waits)
         record("programme.task", f"{name(request.user)} gave {task.who} the task “{task.title}”.", request=request, event=event, target=task)
         return Response(task_out(tasks(event).get(pk=task.pk), request.user), status=status.HTTP_201_CREATED)
 
@@ -347,13 +397,23 @@ class TaskDetail(EventScopedView):
         task = get_object_or_404(Task, pk=pk, event=event)
         data = TaskInput(data=request.data, partial=True)
         data.is_valid(raise_exception=True)
-        changes = changed(
-            task,
-            resolve_task(event, dict(data.validated_data)),
-            ["title", "details", "category", "assignee", "assignee_name", "due_on", "meeting"],
-        )
+        values, waits = split_waits(event, resolve_task(event, dict(data.validated_data)))
+        start = values.get("starts_on", task.starts_on)
+        due = values.get("due_on", task.due_on)
+        if start and due and start > due:
+            raise serializers.ValidationError({"starts_on": "The start is after the due date."})
+        with transaction.atomic():
+            changes = changed(
+                task,
+                values,
+                ["title", "details", "category", "assignee", "assignee_name", "due_on",
+                 "starts_on", "is_milestone", "progress", "meeting"],
+            )
+            if changes:
+                task.save()
+            if waits is not None:
+                changes.update(set_waits(task, waits))
         if changes:
-            task.save()
             record("programme.task.update", f"{name(request.user)} changed the task “{task.title}”.", request=request, event=event, target=task, changes=changes)
         return Response(task_out(tasks(event).get(pk=task.pk), request.user))
 
@@ -392,6 +452,84 @@ class TaskDone(EventScopedView):
                 target=task,
             )
         return Response(task_out(tasks(event).get(pk=task.pk), request.user))
+
+
+# ----------------------------------------------------------------- timeline --
+
+
+class Timeline(EventScopedView):
+    """The plan as bars: dates, what waits for what, slack and the critical path."""
+
+    permission_classes = [EventPermission]
+    required_permission = "programme.view"
+
+    def get(self, request, event_id):
+        from .planning import PlanRefused, timeline
+
+        event = self.get_event()
+        try:
+            data = timeline(event)
+        except PlanRefused as error:
+            return Response({"detail": str(error)}, status=status.HTTP_409_CONFLICT)
+        mine = set(Task.objects.filter(event=event, assignee=request.user).values_list("pk", flat=True))
+        for row in data["tasks"]:
+            row["mine"] = row["id"] in mine
+        data["templates"] = [
+            {"id": t.pk, "name": t.name, "description": t.description, "tasks": t.items.count()}
+            for t in PlanTemplate.objects.filter(is_active=True)
+        ]
+        return Response(data)
+
+
+class ApplyTemplate(EventScopedView):
+    permission_classes = [EventPermission]
+    required_permission = "tasks.manage"
+
+    def post(self, request, event_id):
+        from .planning import PlanRefused, apply_template
+
+        event = self.get_event()
+        template = get_object_or_404(PlanTemplate, pk=request.data.get("template"), is_active=True)
+        try:
+            made = apply_template(event=event, template=template, user=request.user)
+        except PlanRefused as error:
+            return Response({"detail": str(error)}, status=status.HTTP_409_CONFLICT)
+        record(
+            "programme.plan.apply",
+            f"{name(request.user)} started the plan of {event.name} from the template “{template.name}” "
+            f"({len(made)} tasks).",
+            request=request,
+            event=event,
+        )
+        return Response({"added": len(made)}, status=status.HTTP_201_CREATED)
+
+
+class SaveTemplateInput(serializers.Serializer):
+    name = serializers.CharField(max_length=120)
+    description = serializers.CharField(max_length=300, required=False, allow_blank=True, default="")
+
+
+class SaveTemplate(EventScopedView):
+    permission_classes = [EventPermission]
+    required_permission = "tasks.manage"
+
+    def post(self, request, event_id):
+        from .planning import PlanRefused, save_as_template
+
+        event = self.get_event()
+        data = SaveTemplateInput(data=request.data)
+        data.is_valid(raise_exception=True)
+        try:
+            template = save_as_template(event=event, user=request.user, **data.validated_data)
+        except PlanRefused as error:
+            return Response({"detail": str(error)}, status=status.HTTP_409_CONFLICT)
+        record(
+            "programme.plan.template",
+            f"{name(request.user)} kept the plan of {event.name} as the template “{template.name}”.",
+            request=request,
+            event=event,
+        )
+        return Response({"id": template.pk, "name": template.name}, status=status.HTTP_201_CREATED)
 
 
 # ------------------------------------------------------------------ minutes --

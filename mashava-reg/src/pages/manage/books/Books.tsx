@@ -7,27 +7,32 @@
 
 import { useMemo, useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
-import { BookOpen, ChevronLeft, ClipboardList, Gift, HandCoins, Scale } from 'lucide-react'
+import { BookOpen, ClipboardList, Gift, HandCoins, Lock, Scale, Target } from 'lucide-react'
 
 import { useEvent, useEvents } from '../../../lib/events'
-import { EmptyState, PageTitle, Skeleton, Tabs } from '../../../components/ui'
+import { useBooksState } from '../../../lib/closing'
+import { EmptyState, Notice, PageTitle, Skeleton, Tabs } from '../../../components/ui'
+import { BackToEvent } from '../../../components/Work'
 import { useBooksAccess } from './shared'
 import SummaryTab from './SummaryTab'
+import TargetsTab from './TargetsTab'
 import CollectionsTab from './CollectionsTab'
 import DonationsTab from './DonationsTab'
 import BudgetTab from './BudgetTab'
 
-type TabKey = 'summary' | 'collections' | 'donations' | 'budget'
+type TabKey = 'summary' | 'targets' | 'collections' | 'donations' | 'budget'
 
 export default function Books() {
   const { id = '' } = useParams()
   const eventId = Number(id)
   const { data: event } = useEvent(eventId)
   const access = useBooksAccess(eventId)
+  const { data: books } = useBooksState(eventId, access.view)
   const [tab, setTab] = useState<TabKey | null>(null)
 
   const options = [
     { value: 'summary' as const, label: 'Summary', icon: Scale, show: access.summary },
+    { value: 'targets' as const, label: 'Targets', icon: Target, show: access.view },
     { value: 'collections' as const, label: 'Collections', icon: HandCoins, show: access.view },
     { value: 'donations' as const, label: 'Donations', icon: Gift, show: access.view },
     { value: 'budget' as const, label: 'Budget', icon: ClipboardList, show: access.view },
@@ -37,17 +42,20 @@ export default function Books() {
 
   return (
     <div className="space-y-5">
-      <Link
-        to={`/manage/events/${eventId}`}
-        className="inline-flex items-center gap-1 text-sm text-muted hover:text-ink"
-      >
-        <ChevronLeft size={16} aria-hidden />
-        Event
-      </Link>
+      <BackToEvent eventId={eventId} name={event?.name} />
 
       <PageTitle dynamic={event?.name} subtitle="Every amount kept in the tender it was given in.">
         Books for
       </PageTitle>
+
+      {books?.closed ? (
+        <Notice tone="info">
+          <Lock size={14} className="mr-1 inline" aria-hidden />
+          The books were closed by {books.closed_by || 'the treasurer'}
+          {books.closed_at ? ` on ${new Date(books.closed_at).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' })}` : ''}.
+          Everything here can be read, but nothing can be added, changed or voided.
+        </Notice>
+      ) : null}
 
       {!active ? (
         <Skeleton className="h-48" />
@@ -55,6 +63,7 @@ export default function Books() {
         <>
           <Tabs value={active} onChange={setTab} options={options} />
           {active === 'summary' ? <SummaryTab eventId={eventId} /> : null}
+          {active === 'targets' ? <TargetsTab eventId={eventId} access={access} /> : null}
           {active === 'collections' ? <CollectionsTab eventId={eventId} access={access} /> : null}
           {active === 'donations' ? <DonationsTab eventId={eventId} access={access} /> : null}
           {active === 'budget' ? <BudgetTab eventId={eventId} access={access} /> : null}

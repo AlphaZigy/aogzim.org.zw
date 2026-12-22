@@ -58,6 +58,7 @@ const Payments = lazy(() => import('./pages/manage/Payments'))
 const Analytics = lazy(() => import('./pages/manage/Analytics'))
 const People = lazy(() => import('./pages/manage/People'))
 const Ministries = lazy(() => import('./pages/manage/Ministries'))
+const Contacts = lazy(() => import('./pages/manage/Contacts'))
 // Opened once per staff member, ever: not worth a byte of the members' bundle.
 const Join = lazy(() => import('./pages/Join'))
 const Profile = lazy(() => import('./pages/manage/Profile'))
@@ -269,6 +270,14 @@ export default function App() {
                 element={
                   <Guarded permission="users.view">
                     <People />
+                  </Guarded>
+                }
+              />
+              <Route
+                path="contacts"
+                element={
+                  <Guarded permission="directory.view">
+                    <Contacts />
                   </Guarded>
                 }
               />

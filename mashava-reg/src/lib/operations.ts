@@ -279,6 +279,10 @@ export type Task = {
   who: string
   mine: boolean
   due_on: string | null
+  starts_on: string | null
+  is_milestone: boolean
+  progress: number
+  depends_on: number[]
   meeting: number | null
   meeting_title: string
   done: boolean
@@ -294,7 +298,55 @@ export type TaskInput = {
   assignee: number | null
   assignee_name: string
   due_on: string | null
+  starts_on: string | null
+  is_milestone: boolean
+  progress: number
+  depends_on: number[]
   meeting: number | null
+}
+
+/** One bar on the planning timeline. Worked out by the server (programme/planning.py). */
+export type TimelineTask = {
+  id: number
+  title: string
+  category: string
+  category_label: string
+  who: string
+  mine: boolean
+  starts_on: string | null
+  due_on: string | null
+  is_milestone: boolean
+  progress: number
+  /** Where it should be by today, if the work went evenly. */
+  planned_progress: number | null
+  behind: boolean
+  done: boolean
+  late: boolean
+  waits_for: number[]
+  /** Titles of what it waits for that is not yet done. */
+  waiting_on: string[]
+  /** Days it can slip before it delays the event; null after the event starts. */
+  slack: number | null
+  critical: boolean
+  problems: string[]
+}
+
+export type Timeline = {
+  event: { starts_on: string | null; ends_on: string | null }
+  from: string | null
+  to: string | null
+  today: string
+  tasks: TimelineTask[]
+  counts: {
+    total: number
+    done: number
+    late: number
+    critical: number
+    behind: number
+    undated: number
+    problems: number
+  }
+  templates: Array<{ id: number; name: string; description: string; tasks: number }>
 }
 
 export type MeetingSummary = {
@@ -385,6 +437,26 @@ export function useRemoveTask(eventId: number) {
 export function useTaskDone(eventId: number) {
   return useWrite(programmeKey(eventId), ({ id, done }: { id: number; done: boolean }) =>
     api<Task>(`${pbase(eventId)}/tasks/${id}/done/`, { method: 'POST', body: { done } }),
+  )
+}
+
+export function useTimeline(eventId: number) {
+  return useQuery({
+    queryKey: [...programmeKey(eventId), 'timeline'],
+    queryFn: () => api<Timeline>(`${pbase(eventId)}/timeline/`),
+    enabled: enabled(eventId),
+  })
+}
+
+export function useApplyTemplate(eventId: number) {
+  return useWrite(programmeKey(eventId), (template: number) =>
+    api<{ added: number }>(`${pbase(eventId)}/plan/apply/`, { method: 'POST', body: { template } }),
+  )
+}
+
+export function useSaveTemplate(eventId: number) {
+  return useWrite(programmeKey(eventId), (input: { name: string; description: string }) =>
+    api<{ id: number; name: string }>(`${pbase(eventId)}/plan/save/`, { method: 'POST', body: input }),
   )
 }
 

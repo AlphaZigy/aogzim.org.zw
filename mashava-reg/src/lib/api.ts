@@ -117,8 +117,14 @@ function readFieldErrors(payload: unknown): FieldErrors {
   if (typeof payload !== 'object' || payload === null) return {}
 
   const errors: FieldErrors = {}
-  for (const [key, value] of Object.entries(payload as Record<string, unknown>)) {
+  const body = payload as Record<string, unknown>
+  // A refusal comes as {detail: "sentence", code: "books_closed"}: the code is
+  // the machine's reason (see ApiError.code), not a field. A form's own `code`
+  // field (an event code) arrives as a list, and is still read below.
+  const refusal = typeof body.detail === 'string'
+  for (const [key, value] of Object.entries(body)) {
     if (key === 'detail') continue
+    if (refusal && key === 'code' && typeof value === 'string') continue
     if (Array.isArray(value)) {
       const first = value.find((item) => typeof item === 'string')
       if (first) errors[key] = first as string

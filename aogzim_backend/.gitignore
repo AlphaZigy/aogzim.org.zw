@@ -8,3 +8,6 @@ db.sqlite3-journal
 staticfiles/
 media/
 logs/
+# Every record, people's names and phone numbers: never in the repository.
+backups/
+*.json.gz

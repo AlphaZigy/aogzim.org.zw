@@ -74,6 +74,7 @@ INSTALLED_APPS = [
     "finance",
     "logistics",
     "programme",
+    "directory",
     "audit",
 ]
 
@@ -218,6 +219,9 @@ REST_FRAMEWORK = {
     "DEFAULT_RENDERER_CLASSES": ["rest_framework.renderers.JSONRenderer"]
     + (["rest_framework.renderers.BrowsableAPIRenderer"] if DEBUG else []),
     "UNAUTHENTICATED_USER": None,
+    # Closed books refuse changes at the model level; this turns that refusal
+    # into a 409 the portal can show (events/locks.py).
+    "EXCEPTION_HANDLER": "events.locks.exception_handler",
 }
 
 # In production the SPA and the API share an origin, so this stays empty. It is
@@ -389,6 +393,19 @@ AUDIT_CHAIN_KEY = env("AUDIT_CHAIN_KEY", default="") or SECRET_KEY
 # was not rewritten from the start by someone holding the key. The treasurer
 # and an events team member are the right people; empty means none are sent.
 AUDIT_SEAL_EMAILS = [a.strip() for a in env.list("AUDIT_SEAL_EMAILS", default=[]) if a.strip()]
+
+# Backups (common/backups.py): `backup_data` writes a compressed, checksummed
+# copy of every record here, and `check_backup` restores the latest into a
+# scratch database to prove it can be. Outside public_html, and copied off the
+# server too — a backup on the same disk as the data is not a backup.
+BACKUP_DIR = env("BACKUP_DIR", default=str(BASE_DIR / "backups"))
+BACKUP_KEEP = env.int("BACKUP_KEEP", default=14)
+# JSON that keeps datetimes to the microsecond, which the audit hashes need.
+SERIALIZATION_MODULES = {"fulljson": "common.fulljson"}
+
+# Who `monitor` emails when something goes wrong, and when it is put right:
+# the developer first. Empty falls back to the seal recipients.
+MONITOR_EMAILS = [a.strip() for a in env.list("MONITOR_EMAILS", default=[]) if a.strip()]
 
 # Leave the credentials empty and online payment simply reports that it is not
 # set up; registration, cash and everything else carry on working.

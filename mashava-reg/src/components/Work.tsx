@@ -47,7 +47,7 @@ export function todos(work: EventWork): Todo[] {
     list.push({
       tone: 'bad',
       text: `${plural(work.my_tasks.overdue, 'task')} given to you ${work.my_tasks.overdue === 1 ? 'is' : 'are'} overdue.`,
-      to: `${base}/programme`,
+      to: `${base}/programme?tab=tasks`,
       action: 'See your tasks',
     })
   }
@@ -111,7 +111,7 @@ export function todos(work: EventWork): Todo[] {
     list.push({
       tone: 'info',
       text: `${plural(open, 'open task')} given to you.`,
-      to: `${base}/programme`,
+      to: `${base}/programme?tab=tasks`,
       action: 'See your tasks',
     })
   }

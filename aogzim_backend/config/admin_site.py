@@ -173,6 +173,11 @@ def health_checks():
     else:
         checks.append(_check("Email", "warn", f"Not sending ({email}): invitations and seals are only printed.", "Set EMAIL_ENABLED and the EMAIL_* settings."))
 
+    from common.backups import health as backup_health
+
+    for name, state, detail, fix in backup_health():
+        checks.append(_check(name, state, detail, fix))
+
     try:
         usage = shutil.disk_usage(settings.BASE_DIR)
         free_gb = usage.free / 1024**3

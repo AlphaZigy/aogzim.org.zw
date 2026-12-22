@@ -7,6 +7,7 @@ from . import views
 urlpatterns = [
     path("finance/meta/", views.Meta.as_view(), name="finance-meta"),
     path("finance/summary/", views.Summary.as_view(), name="finance-summary"),
+    path("finance/targets/", views.Targets.as_view(), name="finance-targets"),
     path("finance/collections/", views.Collections.as_view(), name="finance-collections"),
     path(
         "finance/collections/<int:pk>/verify/",

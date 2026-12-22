@@ -33,6 +33,7 @@ import { ApiError } from '../../lib/api'
 import { dateRange, useSetEventState } from '../../lib/events'
 import { useEventWork, type EventWork, type Section } from '../../lib/work'
 import { totals, TodoList, WorkActions } from '../../components/Work'
+import { AfterTheEvent } from '../../components/Closing'
 import { Card, Notice, PageTitle, Pill, Skeleton, Switch } from '../../components/ui'
 
 const TILES: Record<Section, { label: string; hint: string; path: string; icon: ComponentType<LucideProps> }> = {
@@ -42,7 +43,7 @@ const TILES: Record<Section, { label: string; hint: string; path: string; icon: 
   attendance: { label: 'Attendance', hint: 'Who has arrived', path: 'attendance', icon: UserCheck },
   badges: { label: 'Badges', hint: 'Print name badges', path: 'badges', icon: IdCard },
   books: { label: 'Books', hint: 'Budget, spending, collections', path: 'books', icon: BookOpen },
-  programme: { label: 'Programme', hint: 'Sessions, tasks, minutes', path: 'programme', icon: CalendarClock },
+  programme: { label: 'Planning', hint: 'Plan, programme, tasks, minutes', path: 'programme', icon: CalendarClock },
   logistics: { label: 'Logistics', hint: 'Store, equipment, meals', path: 'logistics', icon: Package },
   dashboard: { label: 'Figures', hint: 'Charts for this event', path: 'dashboard', icon: BarChart3 },
   settings: { label: 'Settings', hint: 'Details, prices, team', path: 'settings', icon: Settings },
@@ -87,6 +88,7 @@ export default function EventHome() {
           {work.role ? <Pill tone="quiet">{work.role}</Pill> : null}
           {work.region ? <Pill tone="quiet">{work.region} region</Pill> : null}
           {!work.is_active ? <Pill tone="quiet">Archived</Pill> : null}
+          {work.books_closed ? <Pill tone="good">Books closed</Pill> : null}
         </div>
       </div>
 
@@ -101,6 +103,8 @@ export default function EventHome() {
           <WorkActions work={work} />
         </div>
       </Card>
+
+      <AfterTheEvent work={work} />
 
       <Numbers work={work} />
 

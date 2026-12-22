@@ -275,6 +275,141 @@ class EventState(EventScopedView):
 # --------------------------------------------------------------- my work ----
 
 
+class Books(EventScopedView):
+    """
+    GET   books/          whether the books are closed, and if not, what still
+                          stands in the way                      finance.view
+    POST  books/close/    {note}                                 finance.close
+    POST  books/reopen/   {reason}         the system administrator only
+    """
+
+    permission_classes = [EventPermission]
+    required_permission = "finance.view"
+
+    def get(self, request, event_id):
+        from .books import state
+
+        return Response(state(self.get_event()))
+
+
+class BooksAction(EventScopedView):
+    permission_classes = [EventPermission]
+
+    def get_permissions(self):
+        # Reopening is checked inside (superuser only); closing is the treasurer's.
+        self.required_permission = "finance.close" if self.kwargs.get("action") == "close" else "finance.view"
+        return super().get_permissions()
+
+    def post(self, request, event_id, action):
+        from .books import BooksRefused, close, reopen, state
+
+        if action not in {"close", "reopen"}:
+            return Response(status=status.HTTP_404_NOT_FOUND)
+        event = self.get_event()
+        try:
+            if action == "close":
+                event = close(event, request.user, str(request.data.get("note", ""))[:300], request=request)
+            else:
+                event = reopen(event, request.user, str(request.data.get("reason", ""))[:300], request=request)
+        except BooksRefused as error:
+            code = status.HTTP_403_FORBIDDEN if error.code == "forbidden" else status.HTTP_409_CONFLICT
+            return Response({"detail": error.message, "code": error.code}, status=code)
+        return Response(state(event))
+
+
+class EventReview(EventScopedView):
+    """
+    The words beside the numbers in the close-out report. The money notes are
+    the treasurer's and the budget planners' (finance.budget); what went well,
+    the lessons and the recommendations are the events team's (events.update).
+    """
+
+    permission_classes = [method_permissions(GET="events.view", PATCH="events.view")]
+
+    def get(self, request, event_id):
+        from .models import Review
+
+        review = Review.objects.filter(event=self.get_event()).select_related("updated_by").first()
+        return Response(review_out(review, request.user, self.get_event()))
+
+    def patch(self, request, event_id):
+        from accounts.access import has_permission
+
+        from .models import Review
+
+        event = self.get_event()
+        allowed = []
+        if has_permission(request.user, "finance.budget", event):
+            allowed += Review.MONEY_NOTES
+        if has_permission(request.user, "events.update", event):
+            allowed += Review.TEAM_NOTES
+        asked = [key for key in request.data if key in Review.MONEY_NOTES + Review.TEAM_NOTES]
+        refused = [key for key in asked if key not in allowed]
+        if refused:
+            return Response(
+                {"detail": "Your role does not include writing those notes.", "fields": refused},
+                status=status.HTTP_403_FORBIDDEN,
+            )
+        review, _ = Review.objects.get_or_create(event=event)
+        changes = {}
+        for key in asked:
+            value = str(request.data.get(key) or "").strip()[:5000]
+            if getattr(review, key) != value:
+                changes[key] = [getattr(review, key), value]
+                setattr(review, key, value)
+        if changes:
+            review.updated_by = request.user
+            review.save()
+            record(
+                "events.review",
+                f"{request.user.get_full_name()} wrote the review notes of {event.name}.",
+                request=request,
+                event=event,
+                changes=changes,
+            )
+        return Response(review_out(review, request.user, event))
+
+
+def review_out(review, user, event):
+    from accounts.access import has_permission
+
+    from .models import Review
+
+    data = {key: getattr(review, key) if review else "" for key in Review.MONEY_NOTES + Review.TEAM_NOTES}
+    data["updated_by"] = review.updated_by.get_full_name() if review and review.updated_by_id else ""
+    data["updated_at"] = review.updated_at.isoformat() if review else None
+    data["can_money"] = has_permission(user, "finance.budget", event)
+    data["can_team"] = has_permission(user, "events.update", event)
+    return data
+
+
+class Closeout(EventScopedView):
+    """The close-out report on the letterhead: ?as=pdf."""
+
+    permission_classes = [EventPermission]
+    required_permission = "reports.financial"
+
+    def get(self, request, event_id):
+        from common import documents
+
+        from .closeout import closeout_report
+
+        event = self.get_event()
+        try:
+            entry = documents.record_download(
+                action="reports.closeout",
+                summary=f"{request.user.get_full_name()} produced the close-out report for {event.name}.",
+                request=request,
+                event=event,
+                changes={"document": "closeout.pdf", "books_closed": bool(event.books_closed_at)},
+            )
+        except documents.NotRecorded:
+            return documents.refused_unrecorded()
+        reference = documents.reference_for(event, "CO", entry)
+        content = closeout_report(event, entry=entry, user=request.user, reference=reference)
+        return documents.respond(content, f"{event.code or 'event'}-close-out-{entry.seq}.pdf", "pdf")
+
+
 class MyWork(APIView):
     """
     The home screen: for each current event this person works on, what is

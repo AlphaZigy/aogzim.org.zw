@@ -93,7 +93,13 @@ def work_for(user, event):
             "verify": can("payments.verify"),
             "open_close": can("events.manage_registration"),
             "team": can("events.update"),
+            "close_books": can("finance.close"),
+            "closeout": can("reports.financial"),
         },
+        "books_closed": event.books_closed_at is not None,
+        "has_ended": bool(
+            (event.ends_on or event.starts_on) and (event.ends_on or event.starts_on) <= timezone.localdate()
+        ),
     }
     if region is not None:
         from org.models import Region
