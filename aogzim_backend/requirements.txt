@@ -9,8 +9,9 @@ Pillow==12.0.0
 
 # Downloads: the treasurer's report and printed lists on the church letterhead
 # (ReportLab), and spreadsheets (openpyxl). Both pure Python — nothing to
-# compile on shared hosting.
-reportlab==5.1.3
+# compile on shared hosting. ReportLab 5.1.1 and later need Pillow 13, which
+# the server's package index does not offer; 5.1.0 works with Pillow 12.
+reportlab==5.1.0
 openpyxl==3.1.5
 
 # WhatsApp invitations and the inbound webhook's signature check.
