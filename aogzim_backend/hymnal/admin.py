@@ -389,8 +389,8 @@ class CorrectionAdmin(admin.ModelAdmin):
         """
         if not obj.proposed_body.strip():
             return format_html(
-                '<p style="margin:0;color:#666">No replacement text — this is a written report. '
-                "See the note above.</p>"
+                '<p style="margin:0;color:#666">{}</p>',
+                "No replacement text — this is a written report. See the note above.",
             )
 
         before = obj.original_body.splitlines()

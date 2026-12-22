@@ -6,12 +6,12 @@ sentence a treasurer can read —
 
     2026-09-01 15:02  Sarah (Admin) changed NYC 2026 Youth price $15 -> $20
 
-— and it must not be casually editable or deletable. The second is enforced in
-three places, because one is not enough: `save()` refuses to rewrite an
-existing row, `delete()` refuses outright, and the admin exposes no change or
-delete permission. A determined superuser with a database shell can still do
-what they like; the point is that nothing in the application's ordinary
-operation can quietly tidy the record away.
+— and it must not be editable or deletable without it showing. `save()`
+refuses to rewrite an existing row, `delete()` refuses outright, and the admin
+exposes no change or delete permission. Past the application — a database
+shell, a script — the entries are chained (see chain.py): each carries a keyed
+hash of itself and of the one before, so an edited or deleted entry breaks the
+chain where it was, and the system console says so.
 
 The actor's name is copied onto the row. Users get disabled and occasionally
 deleted, and an audit trail that reads "None changed the Youth price" is worth
@@ -20,9 +20,15 @@ very little.
 
 from django.conf import settings
 from django.db import models
+from django.utils import timezone
 
 
 class AuditLog(models.Model):
+    # The chain. Numbered from 1 with no gaps; see chain.py.
+    seq = models.PositiveBigIntegerField(unique=True, editable=False)
+    prev_hash = models.CharField(max_length=64, editable=False)
+    hash = models.CharField(max_length=64, unique=True, editable=False)
+
     actor = models.ForeignKey(
         settings.AUTH_USER_MODEL,
         on_delete=models.SET_NULL,
@@ -35,6 +41,11 @@ class AuditLog(models.Model):
         blank=True,
         help_text="The actor's name as it was at the time, so the entry still "
         "reads correctly if the account is later removed.",
+    )
+    actor_ref = models.CharField(
+        max_length=40,
+        blank=True,
+        help_text="The actor's id as text: kept, and hashed, when the account is gone.",
     )
 
     action = models.CharField(
@@ -53,6 +64,7 @@ class AuditLog(models.Model):
         blank=True,
         related_name="audit_entries",
     )
+    event_ref = models.CharField(max_length=40, blank=True)
     target_type = models.CharField(max_length=60, blank=True)
     target_id = models.CharField(max_length=40, blank=True)
     target_label = models.CharField(max_length=200, blank=True)
@@ -65,10 +77,12 @@ class AuditLog(models.Model):
 
     ip = models.GenericIPAddressField(null=True, blank=True)
     user_agent = models.CharField(max_length=300, blank=True)
-    created_at = models.DateTimeField(auto_now_add=True, db_index=True)
+    # Set by chain.append before hashing, not on save, so the hashed time and
+    # the stored time are the same value.
+    created_at = models.DateTimeField(default=timezone.now, db_index=True)
 
     class Meta:
-        ordering = ["-created_at"]
+        ordering = ["-seq"]
         verbose_name = "audit entry"
         verbose_name_plural = "audit log"
         indexes = [
@@ -77,7 +91,7 @@ class AuditLog(models.Model):
         ]
 
     def __str__(self):
-        return f"{self.created_at:%Y-%m-%d %H:%M}  {self.actor_label}: {self.summary}"
+        return f"#{self.seq}  {self.created_at:%Y-%m-%d %H:%M}  {self.actor_label}: {self.summary}"
 
     def save(self, *args, **kwargs):
         if self.pk is not None:

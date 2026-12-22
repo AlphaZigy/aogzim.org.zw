@@ -159,19 +159,54 @@ def has_permission(user, code, event=None):
     return code in event_codes
 
 
+def cannot_give_system_roles(user, roles, person=None):
+    """
+    Why `user` may not give these system roles (to `person`), or None if they may.
+
+    The same rule on People, on account creation and on invitations:
+
+    - it takes `roles.manage`, which the events team holds;
+    - System Administrator is given and taken away by a superuser only, and
+      a System Administrator's roles are changed by a superuser only — so the
+      events team can appoint each other and treasurers, but never the
+      developer's level of access;
+    - nobody changes their own roles (checked by the callers, which know who
+      the person is before an account exists).
+    """
+    from .permissions import SYSTEM_ADMINISTRATOR
+
+    if user.is_superuser:
+        return None
+    if not has_permission(user, "roles.manage"):
+        return "Creating an account is one permission; granting roles is another."
+    if any(role.slug == SYSTEM_ADMINISTRATOR for role in roles):
+        return "Only the developer (a superuser) can grant System Administrator."
+    if person is not None and (
+        person.is_superuser
+        or person.user_roles.filter(role__slug=SYSTEM_ADMINISTRATOR).exists()
+    ):
+        return "Only the developer (a superuser) can change a System Administrator's roles."
+    return None
+
+
 def cannot_grant(user, role, event):
     """
     Why `user` may not give `role` to somebody on `event`, or None if they may.
 
-    Two rules. It must be an *event* role: a system role such as Overall
-    Treasurer is granted on People, by somebody allowed to, never slipped in
-    through an event. And nobody hands out more than they hold on that event:
-    a coordinator without `reports.financial` cannot make somebody treasurer.
+    It must be an *event* role: a system role such as Overall Treasurer is
+    granted on People, never slipped in through an event.
+
+    Then, whoever gives people their duties (`roles.manage`: the events team)
+    may give any event role, the Event Treasurer included — appointing the
+    treasurer is their job. Anybody else hands out no more than they hold on
+    that event: an organiser cannot make somebody treasurer.
     """
     from .models import Role
 
     if role is None or role.kind != Role.EVENT:
         return "That is not an event role."
+    if has_permission(user, "roles.manage"):
+        return None
     missing = sorted(
         p.code for p in role.permissions.all() if not has_permission(user, p.code, event=event)
     )

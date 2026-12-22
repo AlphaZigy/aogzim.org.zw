@@ -146,10 +146,24 @@ class RoleTests(PeopleCase):
         self.assertEqual(response.status_code, 400)
         self.assertIn("your own roles", response.data["detail"])
 
-    def test_only_a_superuser_can_grant_a_role_covering_every_event(self):
+    def test_only_a_superuser_can_grant_system_administrator(self):
         response = self.client.put(self.url, {"roles": ["super-administrator"]}, format="json")
         self.assertEqual(response.status_code, 403)
-        self.assertIn("every event", response.data["detail"])
+        self.assertIn("System Administrator", response.data["detail"])
+
+    def test_nobody_but_a_superuser_changes_the_developers_roles(self):
+        root = User.objects.create_superuser(email="dev@aogzim.org.zw", password="pw", full_name="Dev")
+        url = reverse("accounts:person-roles", kwargs={"pk": root.pk})
+        response = self.client.put(url, {"roles": []}, format="json")
+        self.assertEqual(response.status_code, 403)
+
+    def test_nobody_but_a_superuser_edits_the_developers_account(self):
+        root = User.objects.create_superuser(email="dev@aogzim.org.zw", password="pw", full_name="Dev")
+        url = reverse("accounts:person", kwargs={"pk": root.pk})
+        response = self.client.patch(url, {"two_factor_enabled": False}, format="json")
+        self.assertEqual(response.status_code, 403)
+        root.refresh_from_db()
+        self.assertTrue(root.two_factor_enabled)
 
     def test_a_superuser_can(self):
         root = User.objects.create_superuser(

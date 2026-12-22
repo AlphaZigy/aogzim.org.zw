@@ -14,6 +14,7 @@ instead, where it is a fault to fix rather than a member turned away.
 
 import logging
 
+from .chain import append
 from .models import AuditLog
 
 logger = logging.getLogger(__name__)
@@ -45,7 +46,9 @@ def record(action, summary, *, actor=None, request=None, event=None, target=None
         "summary": summary[:300],
         "actor": actor,
         "actor_label": (getattr(actor, "get_full_name", lambda: "")() or "System")[:200],
+        "actor_ref": str(actor.pk) if actor is not None and actor.pk is not None else "",
         "event": event,
+        "event_ref": str(event.pk) if event is not None and event.pk is not None else "",
         "changes": changes or {},
         "ip": client_ip(request),
         "user_agent": (request.META.get("HTTP_USER_AGENT", "") if request else "")[:300],
@@ -57,7 +60,7 @@ def record(action, summary, *, actor=None, request=None, event=None, target=None
         fields["target_label"] = str(target)[:200]
 
     try:
-        return AuditLog.objects.create(**fields)
+        return append(AuditLog(**fields))
     except Exception:  # noqa: BLE001 - logged, never raised into the caller
         logger.exception("Could not write audit entry: %s", summary)
         return None

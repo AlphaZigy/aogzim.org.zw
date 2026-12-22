@@ -46,7 +46,7 @@ class ApiTests(MinistryCase):
     def test_anyone_signed_in_reads_the_active_ones(self):
         Ministry.objects.create(name="Youth")
         Ministry.objects.create(name="Retired", is_active=False)
-        self.sign_in_as("registration-officer")
+        self.sign_in_as("finance-officer")
 
         response = self.client.get(self.url)
         self.assertEqual([row["name"] for row in response.data], ["Youth"])
@@ -71,7 +71,12 @@ class ApiTests(MinistryCase):
         response = self.client.post(self.url, {"name": "youth"}, format="json")
         self.assertEqual(response.status_code, 400)
 
-    def test_the_events_team_cannot_manage_them(self):
+    def test_the_events_team_manages_them(self):
         self.sign_in_as("events-team")
+        response = self.client.post(self.url, {"name": "Ushers"}, format="json")
+        self.assertEqual(response.status_code, 201)
+
+    def test_the_treasurer_cannot_manage_them(self):
+        self.sign_in_as("finance-officer")
         response = self.client.post(self.url, {"name": "Ushers"}, format="json")
         self.assertEqual(response.status_code, 403)

@@ -80,7 +80,7 @@ class RecordTests(ApiTestCase):
 
         from audit.record import record
 
-        with patch("audit.models.AuditLog.objects.create", side_effect=OSError("locked")):
+        with patch("audit.record.append", side_effect=OSError("locked")):
             self.assertIsNone(record("payments.record_cash", "took $20", actor=self.user))
 
     def test_diff_reports_only_what_changed(self):

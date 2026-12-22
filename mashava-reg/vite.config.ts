@@ -59,7 +59,9 @@ export default defineConfig({
         // path must reach the network — without this denylist the service
         // worker answers /api/... with index.html and every call fails to parse.
         navigateFallback: '/index.html',
-        navigateFallbackDenylist: [/^\/api\//],
+        // /admin is the system console on the API host; the server redirects
+        // it (public/.htaccess), so the service worker must not answer it.
+        navigateFallbackDenylist: [/^\/api\//, /^\/admin(\/|$)/],
         runtimeCaching: [
           {
             /*

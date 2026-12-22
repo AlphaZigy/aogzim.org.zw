@@ -14,7 +14,7 @@ from django.core.management import call_command
 from django.urls import reverse
 
 from accounts.access import forget
-from accounts.models import AccessToken, Role, User
+from accounts.models import AccessToken, Role, User, UserRole
 from audit.models import AuditLog
 from common.factories import priced_event
 from common.testing import ApiTestCase
@@ -32,14 +32,22 @@ class ProgrammeCase(ApiTestCase):
         call_command("seed_rbac", stdout=StringIO())
         self.event, _ = priced_event(code="NYC26", name="NYC 2026")
         self.other_event, _ = priced_event(code="WS26", name="Winter School")
-        self.secretary = self.staff("sec@example.com", "secretary")
-        self.desk = self.staff("desk@example.com", "registration-officer")
+        # Secretary is a duty an events team member takes on, not separate access.
+        self.secretary = self.events_team("sec@example.com")
+        # An organiser: sees the programme, plans none of it.
+        self.desk = self.staff("desk@example.com", "event-administrator")
         self.masvingo = Region.objects.create(name="Masvingo")
         self.as_(self.secretary)
 
     def staff(self, email, role, event=None):
         user = User.objects.create_user(email=email, password="pw", full_name=email.split("@")[0].title())
         EventUserAssignment.objects.create(event=event or self.event, user=user, role=Role.objects.get(slug=role))
+        forget(user)
+        return user
+
+    def events_team(self, email):
+        user = User.objects.create_user(email=email, password="pw", full_name=email.split("@")[0].title())
+        UserRole.objects.create(user=user, role=Role.objects.get(slug="events-team"))
         forget(user)
         return user
 
@@ -82,7 +90,7 @@ class ProgrammeTests(ProgrammeCase):
         self.assertEqual([s["role"] for s in response.data["slots"]], ["Speaker", "Choir", "MC"])
         self.assertTrue(AuditLog.objects.filter(action="programme.session.update").exists())
 
-    def test_the_desk_sees_the_programme_but_cannot_change_it(self):
+    def test_an_organiser_sees_the_programme_but_cannot_change_it(self):
         self.session()
         self.as_(self.desk)
         self.assertEqual(len(self.client.get(self.url("sessions")).data), 1)
@@ -134,7 +142,7 @@ class TaskTests(ProgrammeCase):
         mine_only = self.client.get(self.url("tasks") + "?mine=1").data
         self.assertEqual([t["id"] for t in mine_only], [mine])
 
-    def test_the_desk_cannot_create_tasks(self):
+    def test_an_organiser_cannot_create_tasks(self):
         self.as_(self.desk)
         self.assertEqual(self.task().status_code, 403)
 

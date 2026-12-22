@@ -1,0 +1,35 @@
+{% extends "admin/base_site.html" %}
+{% block extrastyle %}{{ block.super }}
+<style>
+  .log-filter { display: flex; flex-wrap: wrap; gap: 12px; align-items: end; margin-bottom: 16px; }
+  .log-filter label { display: block; font-weight: 600; margin-bottom: 4px; }
+  .log-entry { margin: 0 0 8px; padding: 8px 10px; border-left: 4px solid var(--hairline-color);
+               background: var(--darkened-bg); white-space: pre-wrap; word-break: break-word;
+               font: 12px/1.5 ui-monospace, Consolas, monospace; }
+  .log-ERROR, .log-CRITICAL { border-left-color: #b3261e; }
+  .log-WARNING { border-left-color: #c99a00; }
+</style>
+{% endblock %}
+{% block breadcrumbs %}<ol class="breadcrumbs"><li><a href="{% url 'admin:index' %}">Home</a></li><li aria-current="page">System logs</li></ol>{% endblock %}
+{% block content %}
+<div id="content-main">
+  {% if not log_file %}
+    <p>The log file is not being written: LOG_DIR is not writable. Errors are still in Passenger's
+       <code>stderr.log</code> in the application folder on the server.</p>
+  {% elif not files %}
+    <p>Nothing logged yet.</p>
+  {% else %}
+    <form method="get" class="log-filter">
+      <div><label for="file">File</label>
+        <select name="file" id="file">{% for f in files %}<option value="{{ f.name }}"{% if f.name == chosen %} selected{% endif %}>{{ f.name }} — {{ f.size }}, {{ f.modified|date:"d M H:i" }}</option>{% endfor %}</select></div>
+      <div><label for="level">At least</label>
+        <select name="level" id="level">{% for l in levels %}<option{% if l == level %} selected{% endif %}>{{ l }}</option>{% endfor %}</select></div>
+      <div><label for="q">Containing</label><input type="search" name="q" id="q" value="{{ search }}"></div>
+      <div><input type="submit" value="Show"></div>
+    </form>
+    <p style="color:var(--body-quiet-color)">{{ lines|length }} entr{{ lines|length|pluralize:"y,ies" }}, newest first{% if lines|length == 500 %} (the latest 500){% endif %}.</p>
+    {% for entry in lines %}<pre class="log-entry log-{{ entry.level }}">{{ entry.text }}</pre>
+    {% empty %}<p>No entries match.</p>{% endfor %}
+  {% endif %}
+</div>
+{% endblock %}

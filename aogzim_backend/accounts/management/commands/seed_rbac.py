@@ -15,18 +15,21 @@ that disappeared because of a typo in the catalogue should be a message on the
 console, not a quiet loss of access. `--prune` removes them when that really is
 what you want.
 
-The five roles marked `is_system` have their permissions **reset** to the
-catalogue's definition on every run. That is what makes the seed authoritative,
-and it is why the help text on `Role.is_system` says to copy a system role
-rather than edit it.
+The standard roles (marked `is_system`) have their permissions **reset** to
+the catalogue's definition on every run. That is what makes the seed
+authoritative, and it is why the help text on `Role.is_system` says to copy a
+system role rather than edit it.
+
+Standard roles that have been retired (`RETIRED_ROLES`) are removed, and
+anyone holding one is moved to its replacement first, printed and audited.
 """
 
 from django.core.management.base import BaseCommand
 from django.db import transaction
 
 from accounts.access import forget
-from accounts.models import Permission, Role, User
-from accounts.permissions import CATALOGUE, DEFAULT_ROLES
+from accounts.models import Invitation, Permission, Role, User, UserRole
+from accounts.permissions import CATALOGUE, DEFAULT_ROLES, RETIRED_ROLES
 from common.console import use_utf8
 
 
@@ -54,6 +57,7 @@ class Command(BaseCommand):
 
         self.report_or_prune(options["prune"])
         self.sync_roles()
+        self.retire_roles()
 
         if options["grant_superusers"]:
             self.grant_superusers()
@@ -117,6 +121,49 @@ class Command(BaseCommand):
             word = "created" if created else "updated"
             scope = "all events" if spec["all_events"] else "assigned events"
             self.stdout.write(f"  {role.name}: {word}, {permissions.count()} permissions, {scope}")
+
+    def retire_roles(self):
+        """
+        Moves everyone off a standard role that no longer exists, then removes it.
+
+        Only roles the seed created (`is_system`); a role somebody made by hand
+        with the same slug is left alone. Each move is printed and audited, so
+        the events team can see who to re-appoint.
+        """
+        from audit.record import record
+        from events.models import EventUserAssignment
+
+        for old_slug, new_slug in RETIRED_ROLES.items():
+            old = Role.objects.filter(slug=old_slug, is_system=True).first()
+            if old is None:
+                continue
+            new = Role.objects.get(slug=new_slug)
+
+            moved = []
+            for assignment in EventUserAssignment.objects.filter(role=old).select_related("user", "event"):
+                assignment.role = new
+                assignment.save(update_fields=["role"])
+                moved.append(f"{assignment.user.get_full_name()} on {assignment.event}")
+            for user_role in UserRole.objects.filter(role=old).select_related("user"):
+                if UserRole.objects.filter(user=user_role.user, role=new).exists():
+                    user_role.delete()
+                else:
+                    user_role.role = new
+                    user_role.save(update_fields=["role"])
+                moved.append(user_role.user.get_full_name())
+            for invitation in Invitation.objects.filter(event_role=old):
+                invitation.event_role = new
+                invitation.save(update_fields=["event_role"])
+            for invitation in Invitation.objects.filter(system_roles=old):
+                invitation.system_roles.remove(old)
+
+            old_name = old.name
+            old.delete()
+            summary = f"Retired the role {old_name}; holders moved to {new.name}"
+            if moved:
+                summary += f": {', '.join(moved)}"
+            record("roles.retire", summary[:300], changes={"moved": moved, "from": old_slug, "to": new_slug})
+            self.stdout.write(self.style.WARNING(f"  {summary}."))
 
     def grant_superusers(self):
         """

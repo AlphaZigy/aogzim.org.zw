@@ -22,6 +22,7 @@ from accounts.models import AccessToken, Invitation, Role, User, UserRole
 from audit.models import AuditLog
 from common.factories import priced_event
 from common.testing import ApiTestCase
+from events.models import EventUserAssignment
 from org.models import Ministry, Region
 
 
@@ -72,7 +73,7 @@ class SendingTests(InvitationCase):
         self.assertEqual(response.data["full_name"], "Tendai Moyo")
         self.assertEqual(len(mail.outbox), 1)
         self.assertIn("https://events.example.org/join/", mail.outbox[0].body)
-        self.assertIn("Ministry Organiser on NYC 2026", mail.outbox[0].body)
+        self.assertIn("Organiser — own region on NYC 2026", mail.outbox[0].body)
 
     def test_the_raw_token_is_never_stored(self):
         self.invite()
@@ -89,24 +90,32 @@ class SendingTests(InvitationCase):
         self.assertEqual(response.status_code, 400)
         self.assertIn("region", response.data["detail"])
 
-    def test_the_events_team_cannot_grant_system_roles(self):
+    def test_the_events_team_can_invite_the_overall_treasurer(self):
         response = self.invite(event_role="", event=None, system_roles=["finance-officer"])
-        self.assertEqual(response.status_code, 400)
-        self.assertIn("granting system roles", response.data["detail"])
+        self.assertEqual(response.status_code, 201, response.data)
 
-    def test_a_role_covering_every_event_needs_a_superuser(self):
-        # A System Administrator role holder who is not a Django superuser has
-        # roles.manage, but still may not grant a role that covers every event.
+    def test_the_events_team_cannot_invite_a_system_administrator(self):
+        response = self.invite(event_role="", event=None, system_roles=["super-administrator"])
+        self.assertEqual(response.status_code, 400)
+        self.assertIn("superuser", response.data["detail"])
+
+    def test_the_events_team_can_invite_a_treasurer_for_one_event(self):
+        response = self.invite(event_role="event-treasurer", region=None)
+        self.assertEqual(response.status_code, 201, response.data)
+
+    def test_only_a_superuser_grants_system_administrator(self):
+        # Holding the System Administrator role without being a Django
+        # superuser is not enough to hand it on.
         admin = User.objects.create_user(
             email="admin@example.com", password="pw", full_name="Admin"
         )
         UserRole.objects.create(user=admin, role=Role.objects.get(slug="super-administrator"))
         self.sign_in(admin)
 
-        response = self.invite(event_role="", event=None, system_roles=["finance-officer"])
+        response = self.invite(event_role="", event=None, system_roles=["super-administrator"])
 
         self.assertEqual(response.status_code, 400)
-        self.assertIn("Only a superuser", response.data["detail"])
+        self.assertIn("superuser", response.data["detail"])
 
     def test_no_second_invitation_while_one_is_open(self):
         self.invite()
@@ -118,9 +127,11 @@ class SendingTests(InvitationCase):
         response = self.invite(email="team@example.com")
         self.assertEqual(response.status_code, 400)
 
-    def test_a_desk_officer_cannot_invite_anyone(self):
+    def test_an_organiser_cannot_invite_anyone(self):
         desk = User.objects.create_user(email="desk@example.com", password="pw", full_name="Desk")
-        UserRole.objects.create(user=desk, role=Role.objects.get(slug="registration-officer"))
+        EventUserAssignment.objects.create(
+            event=self.event, user=desk, role=Role.objects.get(slug="event-administrator")
+        )
         self.sign_in(desk)
         self.assertEqual(self.invite().status_code, 403)
 
@@ -152,7 +163,7 @@ class AcceptingTests(InvitationCase):
         response = self.client.get(self.accept_url)
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.data["email"], "tendai@example.com")
-        self.assertEqual(response.data["event_role"], "Ministry Organiser")
+        self.assertEqual(response.data["event_role"], "Organiser — own region")
         self.assertEqual(response.data["region"], "Masvingo")
 
     def test_accepting_creates_the_account_with_what_was_decided(self):

@@ -1,0 +1,25 @@
+{% extends "admin/index.html" %}
+{% block content %}
+<div class="module" style="margin-bottom:24px">
+  <table style="width:100%">
+    <caption>System</caption>
+    <tr>
+      <th scope="row"><a href="{% url 'admin:system-health' %}">Health</a></th>
+      <td>Database, migrations, the audit log's chain, the daily seal, email, disk space and recent errors.</td>
+    </tr>
+    <tr>
+      <th scope="row"><a href="{% url 'admin:system-logs' %}">Logs</a></th>
+      <td>The server's log, newest first, with errors kept together with their tracebacks.</td>
+    </tr>
+    <tr>
+      <th scope="row"><a href="{% url 'admin:audit_auditlog_changelist' %}">Audit log</a></th>
+      <td>Every change anyone has made, this console included. Read-only, and chained so an edit outside the system shows.</td>
+    </tr>
+  </table>
+  <p style="margin:10px 0 0;color:var(--body-quiet-color)">
+    Anything you add, change or delete here asks for a reason and is written to the audit log
+    with the old and new values. The events team sees those entries in the portal.
+  </p>
+</div>
+{{ block.super }}
+{% endblock %}

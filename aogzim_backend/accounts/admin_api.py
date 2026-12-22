@@ -13,9 +13,9 @@ audited, and none of it requiring Django admin access.
 
 Two rules the whole module turns on.
 
-**Nobody can promote themselves.** Granting roles needs `roles.manage`, which
-is not in any role a person can grant themselves into without already having
-it. And a user may not change their own roles at all — see `ManageRoles`.
+**Nobody can promote themselves.** Granting roles needs `roles.manage`, and a
+user may not change their own roles at all — see `ManageRoles`. Nor can
+anyone but a superuser grant System Administrator.
 
 **Disabling is not deleting.** A person who leaves keeps their audit trail;
 `is_active` goes false and every token they hold stops working on the next
@@ -31,7 +31,7 @@ from rest_framework.views import APIView
 
 from audit.record import record
 
-from .access import forget, grants
+from .access import cannot_give_system_roles, forget, grants
 from .api import HasPermission, method_permissions
 from .models import AccessToken, Role, User, UserRole
 from .permissions import CATALOGUE
@@ -180,6 +180,12 @@ class PeopleList(APIView):
         form = NewPersonSerializer(data=request.data)
         form.is_valid(raise_exception=True)
 
+        wanted = form.validated_data["roles"]
+        if wanted:
+            problem = cannot_give_system_roles(request.user, Role.objects.filter(slug__in=wanted))
+            if problem:
+                return Response({"detail": problem}, status=status.HTTP_403_FORBIDDEN)
+
         person = User.objects.create_user(
             email=form.validated_data["email"],
             password=None,
@@ -191,13 +197,7 @@ class PeopleList(APIView):
         person.set_unusable_password()
         person.save(update_fields=["password"])
 
-        wanted = form.validated_data["roles"]
         if wanted:
-            if not request.user.is_superuser and "roles.manage" not in grants(request.user)[0]:
-                return Response(
-                    {"detail": "Creating an account is one permission; granting roles is another."},
-                    status=status.HTTP_403_FORBIDDEN,
-                )
             _apply_roles(person, wanted, request.user)
 
         record(
@@ -227,6 +227,13 @@ class PersonDetail(APIView):
 
     def patch(self, request, pk):
         person = self.get_person()
+        if person.is_superuser and not request.user.is_superuser:
+            # Turning off the developer's two-step sign-in is an access change
+            # like any other; the events team manages everyone but them.
+            return Response(
+                {"detail": "Only the developer (a superuser) can edit a superuser's account."},
+                status=status.HTTP_403_FORBIDDEN,
+            )
         changed = []
 
         for field in ["full_name", "phone", "two_factor_enabled"]:
@@ -328,9 +335,9 @@ class ManageRoles(APIView):
     Which roles somebody holds.
 
     Two guards worth naming. A person may not change **their own** roles, so
-    nobody can quietly widen their own access; and only a superuser may grant a
-    role covering every event, because that is the one that skips per-event
-    assignment entirely.
+    nobody can quietly widen their own access; and only a superuser may grant
+    or take away System Administrator (`access.cannot_give_system_roles`). The
+    events team appoints everybody else, each other and treasurers included.
     """
 
     permission_classes = [HasPermission]
@@ -368,18 +375,9 @@ class ManageRoles(APIView):
                 status=status.HTTP_400_BAD_REQUEST,
             )
 
-        if not request.user.is_superuser:
-            over_reach = [role.name for role in roles if role.all_events]
-            if over_reach:
-                return Response(
-                    {
-                        "detail": (
-                            f"Only a superuser can grant {', '.join(over_reach)} — it covers "
-                            "every event, without per-event assignment."
-                        )
-                    },
-                    status=status.HTTP_403_FORBIDDEN,
-                )
+        problem = cannot_give_system_roles(request.user, roles, person=person)
+        if problem:
+            return Response({"detail": problem}, status=status.HTTP_403_FORBIDDEN)
 
         before = sorted(entry.role.name for entry in person.user_roles.select_related("role"))
         _apply_roles(person, wanted, request.user)

@@ -69,13 +69,19 @@ CATALOGUE = [
     ("pricing.manage", "Manage pricing periods and prices", ADMIN, True),
     ("fields.view", "View registration form fields", ADMIN, True),
     ("fields.manage", "Manage registration form fields", ADMIN, True),
-    ("roles.manage", "Manage roles and permissions", ADMIN, False),
+    # Giving people roles: the events team appoints organisers, gate helpers
+    # and treasurers. Never the System Administrator role, which only a
+    # superuser grants, and never one's own roles (see accounts/admin_api.py).
+    ("roles.manage", "Give people their roles and duties", ADMIN, False),
     ("audit.view", "View the audit log", ADMIN, False),
     ("org.manage", "Manage ministries, regions and assemblies", ADMIN, False),
 ]
 
 CODES = [code for code, _label, _group, _scoped in CATALOGUE]
 EVENT_SCOPED = {code for code, _label, _group, scoped in CATALOGUE if scoped}
+
+# The one role only a superuser can give or take away.
+SYSTEM_ADMINISTRATOR = "super-administrator"
 
 
 # Read-only view of one event: the floor every event role stands on.
@@ -90,57 +96,88 @@ _OPERATIONS = [
 # Everything about an event's books, for the treasurers.
 _BOOKS = ["finance.view", "finance.record", "finance.budget", "finance.approve", "finance.pay"]
 
-# The standard roles, so a new installation is usable before anyone has
-# configured anything. Slugs are kept from the first release so existing grants
-# carry over; the names follow the church's own words.
+# What an organiser does for the people they look after: register them,
+# correct their details (every correction is recorded), take their cash,
+# download the lists, and help at the gate.
+_ORGANISER = [
+    *_SEE_EVENT,
+    "registrations.create", "registrations.update",
+    "payments.view", "payments.record_cash",
+    "reports.view", "reports.export",
+    "checkin.scan", "checkin.view",
+    "programme.view",
+]
+
+# Three tiers, and two duties that carry rights of their own.
+#
+#   System Administrator   the developer: everything, including the console.
+#   Events Team            run every event and appoint everybody else.
+#   Organiser              their own region's people on one event — or the
+#                          whole event, when the events team decides so.
+#
+#   Treasurer              the only duty with rights the events team does not
+#                          have: verifying money and approving and paying
+#                          spending. Overall (every event) or for one event.
+#   Gate helper            ushers: scan people in, nothing else.
+#
+# Other duties — secretary, logistics, programme — are things events team
+# members do, not separate access: the events team already has those rights.
 #
 # `kind` decides where a role is offered. A system role is granted to a person
 # on People and applies across the organisation. An event role is granted on an
-# event's Team tab and applies to that event only.
-#
-# `all_events` exempts a system role from per-event assignment.
-# `region_scoped` limits an event role to the holder's own region.
+# event's Team tab and applies to that event only. `all_events` exempts a
+# system role from per-event assignment. `region_scoped` limits an event role
+# to the holder's own region. Slugs are kept from the first release so
+# existing grants carry over.
 DEFAULT_ROLES = [
     # --- system roles ------------------------------------------------------
     {
-        "slug": "super-administrator",
+        "slug": SYSTEM_ADMINISTRATOR,
         "name": "System Administrator",
-        "description": "Full system access: people, roles, settings and every event.",
+        "description": (
+            "The developer. Everything, including the system console at /admin, "
+            "where every change is recorded with a reason."
+        ),
         "kind": "system",
         "all_events": True,
         "permissions": CODES,
     },
     {
         "slug": "events-team",
-        "name": "National Events Team",
+        "name": "Events Team",
         "description": (
-            "Runs the church's events: creates and configures them, staffs them "
-            "and invites organisers. Sees every event. Not the money totals, "
-            "refunds or system settings."
+            "Runs the church's events: creates, starts, stops and deletes them, "
+            "plans them, and appoints organisers, gate helpers and treasurers. "
+            "Sees every event and its money, but verifying money and approving "
+            "spending is the treasurer's."
         ),
         "kind": "system",
         "all_events": True,
         "permissions": [
             *_SEE_EVENT,
-            "events.create", "events.update", "events.activate",
+            "events.create", "events.update", "events.delete", "events.activate",
             "events.manage_registration",
             "registrations.create", "registrations.update", "registrations.cancel",
             "payments.view", "payments.record_cash",
             "pricing.view", "pricing.manage",
             "fields.view", "fields.manage",
-            "reports.view", "reports.export",
+            "reports.view", "reports.financial", "reports.export",
             "checkin.scan", "checkin.view",
             "finance.view", "finance.record", "finance.budget",
             *_OPERATIONS,
-            "users.view", "users.create",
+            "users.view", "users.create", "users.update", "users.disable",
+            "roles.manage",
+            "audit.view",
+            "org.manage",
         ],
     },
     {
         "slug": "finance-officer",
         "name": "Overall Treasurer",
         "description": (
-            "The church's treasurer: payments and revenue across every event, "
-            "reconciliation, refunds and financial reports. Not event setup."
+            "The church's treasurer, across every event: verifies payments and "
+            "collections, approves and pays spending, refunds, and the financial "
+            "reports."
         ),
         "kind": "system",
         "all_events": True,
@@ -150,106 +187,40 @@ DEFAULT_ROLES = [
             "reports.view", "reports.financial", "reports.export",
             *_BOOKS,
             "logistics.view",
+            "audit.view",
         ],
     },
     # --- event roles -------------------------------------------------------
     {
-        "slug": "event-administrator",
-        "name": "Event Coordinator",
-        "description": (
-            "Leads one event: its settings, categories, pricing, form and team, "
-            "and everything the desk does."
-        ),
-        "kind": "event",
-        "all_events": False,
-        "permissions": [
-            *_SEE_EVENT,
-            "events.update", "events.activate", "events.manage_registration",
-            "registrations.create", "registrations.update", "registrations.cancel",
-            "payments.view", "payments.record_cash",
-            "pricing.view", "pricing.manage",
-            "fields.view", "fields.manage",
-            "reports.view", "reports.export",
-            "checkin.scan", "checkin.view",
-            "finance.view", "finance.record", "finance.budget",
-            *_OPERATIONS,
-        ],
-    },
-    {
-        "slug": "logistics",
-        "name": "Logistics",
-        "description": (
-            "Runs the storeroom, the kitchen's stock and meals, and the "
-            "equipment — sound, tents, chairs, power. Proposes what needs "
-            "buying; does not approve or pay."
-        ),
-        "kind": "event",
-        "all_events": False,
-        "permissions": [
-            *_SEE_EVENT,
-            "logistics.view", "logistics.manage",
-            "programme.view",
-            "finance.view", "finance.budget",
-        ],
-    },
-    {
-        "slug": "secretary",
-        "name": "Secretary / Programme",
-        "description": (
-            "Plans the programme, keeps the minutes and follows up the team's "
-            "tasks."
-        ),
-        "kind": "event",
-        "all_events": False,
-        "permissions": [
-            *_SEE_EVENT,
-            "programme.view", "programme.manage", "tasks.manage",
-            "logistics.view",
-        ],
-    },
-    {
         "slug": "ministry-organiser",
-        "name": "Ministry Organiser",
+        "name": "Organiser — own region",
         "description": (
-            "A ministry's organiser for their region: registers and follows up "
-            "the people from their own region and records their cash. Sees "
-            "their region's numbers, not the national list."
+            "Registers their own region's people for this event, corrects their "
+            "details, takes their cash and downloads their lists. Sees only their "
+            "region."
         ),
         "kind": "event",
         "region_scoped": True,
         "all_events": False,
-        "permissions": [
-            *_SEE_EVENT,
-            "registrations.create", "registrations.update",
-            "payments.record_cash",
-            "reports.view",
-            "programme.view",
-        ],
+        "permissions": _ORGANISER,
     },
     {
-        "slug": "registration-officer",
-        "name": "Registration Desk",
+        "slug": "event-administrator",
+        "name": "Organiser — whole event",
         "description": (
-            "Registers attendees, searches registrations, records cash and "
-            "checks people in. Deliberately without revenue, pricing or user "
-            "management."
+            "The same as an organiser, for every region's people on this event. "
+            "For organisers the events team has given more."
         ),
         "kind": "event",
         "all_events": False,
-        "permissions": [
-            *_SEE_EVENT,
-            "registrations.create", "registrations.update",
-            "payments.record_cash",
-            "checkin.scan",
-            "programme.view",
-        ],
+        "permissions": _ORGANISER,
     },
     {
         "slug": "event-treasurer",
         "name": "Event Treasurer",
         "description": (
-            "Looks after one event's money: payments, reconciliation and its "
-            "financial report."
+            "Looks after this event's money: verifies payments and collections, "
+            "approves and pays spending, and the financial report."
         ),
         "kind": "event",
         "all_events": False,
@@ -262,26 +233,24 @@ DEFAULT_ROLES = [
         ],
     },
     {
-        "slug": "reporting-officer",
-        "name": "Viewer",
-        "description": "Sees one event's statistics and exports permitted reports. Nothing else.",
-        "kind": "event",
-        "all_events": False,
-        "permissions": [
-            *_SEE_EVENT, "reports.view", "reports.export", "checkin.view",
-            "logistics.view", "programme.view",
-        ],
-    },
-    {
         "slug": "gate",
-        "name": "Gate / Check-in",
+        "name": "Gate helper",
         "description": (
-            "Scans people in at the gate and finds them by name when a code "
-            "will not scan. Sees who is registered and who has arrived; "
-            "nothing about money."
+            "An usher: scans people in at the gate and finds them by name when a "
+            "code will not scan. Nothing about money."
         ),
         "kind": "event",
         "all_events": False,
-        "permissions": [*_SEE_EVENT, "checkin.scan", "checkin.view", "programme.view"],
+        "permissions": [*_SEE_EVENT, "checkin.scan", "checkin.view"],
     },
 ]
+
+# Roles from the first release that the three tiers replace. `seed_rbac` moves
+# anyone holding one to its replacement, says so, and removes the old role.
+# Their work belongs to the events team now; the events team can re-appoint.
+RETIRED_ROLES = {
+    "logistics": "event-administrator",
+    "secretary": "event-administrator",
+    "registration-officer": "event-administrator",
+    "reporting-officer": "event-administrator",
+}

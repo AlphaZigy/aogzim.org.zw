@@ -626,9 +626,37 @@ class SeedTests(ApiTestCase):
         from io import StringIO
 
         call_command("seed_rbac", stdout=StringIO())
-        role = Role.objects.get(slug="registration-officer")
+        role = Role.objects.get(slug="gate")
         role.permissions.clear()
 
         call_command("seed_rbac", stdout=StringIO())
         role.refresh_from_db()
         self.assertGreater(role.permissions.count(), 0)
+
+    def test_a_retired_role_hands_its_people_on_and_goes(self):
+        """The first release's Secretary, Logistics, Desk and Viewer roles."""
+        from io import StringIO
+
+        from django.core.management import call_command
+
+        from audit.models import AuditLog
+        from common.factories import priced_event
+        from events.models import EventUserAssignment
+
+        from .models import User
+
+        event, _ = priced_event()
+        old = Role.objects.create(name="Secretary / Programme", slug="secretary", kind=Role.EVENT, is_system=True)
+        person = User.objects.create_user(email="sec@example.com", password="pw", full_name="Sec")
+        EventUserAssignment.objects.create(event=event, user=person, role=old)
+        # A role somebody made by hand is not the seed's to remove.
+        Role.objects.create(name="Logistics (ours)", slug="logistics", kind=Role.EVENT, is_system=False)
+
+        call_command("seed_rbac", stdout=StringIO())
+
+        self.assertFalse(Role.objects.filter(slug="secretary").exists())
+        self.assertTrue(Role.objects.filter(slug="logistics").exists())
+        assignment = EventUserAssignment.objects.get(user=person)
+        self.assertEqual(assignment.role.slug, "event-administrator")
+        entry = AuditLog.objects.get(action="roles.retire")
+        self.assertIn("Sec on", entry.summary)

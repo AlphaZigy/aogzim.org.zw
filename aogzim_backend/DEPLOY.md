@@ -52,9 +52,10 @@ first install or for when something goes wrong.
    mkdir -p tmp && touch tmp/restart.txt
    ```
 
-   `seed_rbac` is not optional: a release that adds a permission or a role
-   (this one adds Logistics and Secretary / Programme) does nothing for anyone
-   until it has run. It is safe to run every time.
+   `seed_rbac` is not optional: a release that adds or changes a permission or
+   a role does nothing for anyone until it has run. It is safe to run every
+   time. When a release retires a role, it moves the people holding it to the
+   replacement and prints their names — read that output.
 
 4. **Build and upload the portal** — section 6b: `npm run build` in
    `mashava-reg/`, then the contents of `dist/` to `/home/aogzimorg/events`,
@@ -77,12 +78,15 @@ from `aogzim_backend/` to `/home/aogzimorg/api`, overwriting what is there:
 accounts/   audit/      checkin/    common/     config/
 events/     finance/    hymnal/     logistics/  messaging/
 org/        payments/   programme/  registrations/
+templates/
 
 manage.py   passenger_wsgi.py   requirements.txt   .env.production.example
 ```
 
-Every folder is a Django app the settings load; leave one out and the server
-will not start. When a release adds an app folder, it is added to this list.
+Every folder is a Django app the settings load, or (`templates/`) the system
+console's own pages; leave one out and the server will not start or the
+console's Health and Logs pages will fail. When a release adds a folder, it is
+added to this list.
 
 Do **not** upload:
 
@@ -237,18 +241,24 @@ python manage.py seed_rbac --grant-superusers # the permissions and the standard
 python manage.py createsuperuser              # asks for an email, not a username
 ```
 
-`seed_rbac` writes the permission catalogue and the standard roles:
+`seed_rbac` writes the permission catalogue and the standard roles — three
+tiers, and two duties with rights of their own:
 
-| System-wide | Held per event |
-| --- | --- |
-| System Administrator | Event Coordinator |
-| National Events Team | Ministry Organiser (limited to their region) |
-| Overall Treasurer | Registration Desk |
-| | Event Treasurer |
-| | Logistics |
-| | Secretary / Programme |
-| | Gate / Check-in |
-| | Viewer |
+| Role | Where | Who |
+| --- | --- | --- |
+| System Administrator | everything | The developer. Only a superuser grants it. |
+| Events Team | every event | Run the events; appoint everyone below, each other and treasurers included. |
+| Overall Treasurer | every event | Verifies money, approves and pays spending. |
+| Organiser — own region | one event | Their region's people: register, correct, take cash, download lists, scan. |
+| Organiser — whole event | one event | The same, for every region. |
+| Event Treasurer | one event | The treasurer's rights on that event only. |
+| Gate helper | one event | Ushers: scan people in, nothing else. |
+
+Secretary, logistics and programme are duties events team members take on, not
+separate access. The first release's Event Coordinator is now "Organiser —
+whole event"; its Logistics, Secretary / Programme, Registration Desk and Viewer
+roles are retired, and their holders are moved to "Organiser — whole event"
+the first time `seed_rbac` runs.
 
 It is idempotent, and it has to be re-run after any deploy that adds a
 permission or a role — without it, a role silently holds one capability fewer
@@ -319,12 +329,58 @@ which the brand lockup and the installed app icon both need — to
    server and nothing in the API log — the browser blocks the request before
    it is ever sent.
 
+## 6c. The system console and the audit seal
+
+`https://api.aogzim.org.zw/admin/` is the system console, for the developer
+only: only a superuser can sign in, staff status alone opens nothing.
+`https://events.aogzim.org.zw/admin` redirects there. Its index links two pages
+of its own, **Health** (database, migrations, the audit chain, the daily seal,
+email, disk space, recent errors) and **Logs**.
+
+Everything added, changed or deleted in the console asks for a reason and is
+written to the audit log with the old and new values. The events team sees
+those entries in the event's history in the portal.
+
+The audit log is a chain: each entry carries a keyed hash of itself and of the
+entry before, so an entry changed or deleted outside the system — in the
+database, by a script — shows on the Health page. Two settings in `.env`, set
+once:
+
+```ini
+# Copy the current SECRET_KEY's value here, once, and never change it again.
+AUDIT_CHAIN_KEY=
+# Who receives the daily seal: the treasurer and an events team member.
+AUDIT_SEAL_EMAILS=treasurer@aogzim.org.zw,events@aogzim.org.zw
+```
+
+Then a daily cPanel cron job, which checks the chain and emails the seal (the
+latest entry's number and hash) to those people:
+
+```bash
+cd /home/aogzimorg/api && /home/aogzimorg/virtualenv/api/3.12/bin/python manage.py audit_seal
+```
+
+The emailed seal is what proves, later, that the log was not rebuilt by
+someone holding the key. To check the log, or one emailed seal:
+
+```bash
+python manage.py verify_audit
+python manage.py verify_audit --seal 1234:9f2c...
+```
+
+If either ever reports a break: do not repair it. Keep the database as it is,
+keep the seal emails, and tell the events team.
+
 ## 7. Check it
 
 ```bash
 curl -s -o /dev/null -w '%{http_code}\n' https://api.aogzim.org.zw/hymnal/hymns/   # 200
 curl -s -o /dev/null -w '%{http_code}\n' https://api.aogzim.org.zw/admin/          # 302
+python manage.py verify_audit                                                      # all entries check out
 ```
+
+Then sign in to the console and open **Health**: everything should be OK
+except, until they are set, the daily seal.
 
 Then open `https://www.aogzim.org.zw/hymnal/corrections` — if the hymn list
 appears, the subdomain, CORS and the build all agree. If it says it cannot

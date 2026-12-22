@@ -42,7 +42,3 @@ urlpatterns += [
         name="media",
     ),
 ]
-
-admin.site.site_header = "AOG Zimbabwe"
-admin.site.site_title = "AOG Zimbabwe"
-admin.site.index_title = "Website administration"

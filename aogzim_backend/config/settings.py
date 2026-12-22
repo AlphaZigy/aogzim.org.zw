@@ -47,7 +47,9 @@ if DEBUG and not ALLOWED_HOSTS:
 # Application definition
 
 INSTALLED_APPS = [
-    "django.contrib.admin",
+    # Django's admin as the system console: superusers only, every change
+    # audited with a reason, plus health and log pages. See config/admin_site.py.
+    "config.apps.SystemAdminConfig",
     "django.contrib.auth",
     "django.contrib.contenttypes",
     "django.contrib.sessions",
@@ -366,6 +368,26 @@ FINANCE_TENDERS = [
 # cannot verify it and whoever proposes a budget line cannot approve it.
 FINANCE_TWO_PERSON = env.bool("FINANCE_TWO_PERSON", default=True)
 
+
+# ------------------------------------------------------------- audit ----
+
+# The audit log is a chain: every entry carries a keyed hash of itself and of
+# the entry before it, so an entry altered or removed afterwards — through the
+# admin, a script or the database directly — breaks the chain at that point.
+#
+# The key must stay the same for the life of the database. It defaults to
+# SECRET_KEY so a new installation works, but set it separately in production:
+# SECRET_KEY may need rotating one day, and rotating the chain key would make
+# every earlier entry fail its check.
+# `or`: an empty `AUDIT_CHAIN_KEY=` line is "not set", never an empty key.
+AUDIT_CHAIN_KEY = env("AUDIT_CHAIN_KEY", default="") or SECRET_KEY
+
+# Who receives the daily seal: the latest entry's number and hash, sent off the
+# server. A copy held in somebody's inbox is what proves, later, that the log
+# was not rewritten from the start by someone holding the key. The treasurer
+# and an events team member are the right people; empty means none are sent.
+AUDIT_SEAL_EMAILS = [a.strip() for a in env.list("AUDIT_SEAL_EMAILS", default=[]) if a.strip()]
+
 # Leave the credentials empty and online payment simply reports that it is not
 # set up; registration, cash and everything else carry on working.
 PAYNOW_INTEGRATION_ID = env("PAYNOW_INTEGRATION_ID", default="")
@@ -500,8 +522,19 @@ LOGGING = {
         "messaging": {"handlers": ["stderr"], "level": LOG_LEVEL, "propagate": False},
         "hymnal": {"handlers": ["stderr"], "level": LOG_LEVEL, "propagate": False},
         "common": {"handlers": ["stderr"], "level": LOG_LEVEL, "propagate": False},
+        "checkin": {"handlers": ["stderr"], "level": LOG_LEVEL, "propagate": False},
+        "finance": {"handlers": ["stderr"], "level": LOG_LEVEL, "propagate": False},
+        "logistics": {"handlers": ["stderr"], "level": LOG_LEVEL, "propagate": False},
+        "programme": {"handlers": ["stderr"], "level": LOG_LEVEL, "propagate": False},
+        "org": {"handlers": ["stderr"], "level": LOG_LEVEL, "propagate": False},
+        "audit": {"handlers": ["stderr"], "level": LOG_LEVEL, "propagate": False},
+        "config": {"handlers": ["stderr"], "level": LOG_LEVEL, "propagate": False},
     },
 }
+
+# The file the system console's Logs page reads. None when it cannot be
+# written, and the page says so rather than showing nothing.
+LOG_FILE = None
 
 # The file half, added only if it can actually be written. A logging handler
 # that cannot open its file raises during setup and takes the whole site down —
@@ -515,9 +548,10 @@ try:
 except OSError:
     pass
 else:
+    LOG_FILE = str(Path(_log_dir) / "django.log")
     LOGGING["handlers"]["file"] = {
         "class": "logging.handlers.RotatingFileHandler",
-        "filename": str(Path(_log_dir) / "django.log"),
+        "filename": LOG_FILE,
         "maxBytes": 5 * 1024 * 1024,
         "backupCount": 3,
         "formatter": "detailed",

@@ -1,10 +1,12 @@
 """
 Payments in the Django admin.
 
-Read-mostly on purpose. Money moves through `mark_paid`, `mark_failed` and
-`refund` on the model, because each of those also updates every registration
-the payment covers — editing the status field directly would leave a payment
-marked paid and three children still pending.
+Money moves through `mark_paid`, `mark_failed` and `refund` on the model,
+because each of those also updates every registration the payment covers —
+editing the status field directly would leave a payment marked paid and
+three children still pending. The console allows it for repairs, and every
+edit is audited with a reason (config/admin_audit.py), but the portal is
+where payments should be changed.
 """
 
 from django.contrib import admin

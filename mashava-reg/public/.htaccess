@@ -13,6 +13,10 @@
 
   RewriteRule ^index\.html$ - [L]
 
+  # The system console lives on the API host. /admin here is where people look
+  # for it, so send them there rather than to the portal's "not found" page.
+  RewriteRule ^admin(/(.*))?$ https://api.aogzim.org.zw/admin/$2 [R=302,L]
+
   # Anything that really is a file or a folder is served as itself: the
   # bundles, the icons, the manifest and the service worker.
   RewriteCond %{REQUEST_FILENAME} !-f

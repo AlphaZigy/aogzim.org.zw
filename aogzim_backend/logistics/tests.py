@@ -3,7 +3,7 @@ The storeroom, equipment and meals.
 
 What must hold: stock is what the movements say, nothing is issued that is
 not on the shelf, donated goods go in once, mistakes are voided not erased,
-and only the logistics team changes anything.
+and only the events team changes anything.
 """
 
 import datetime
@@ -14,7 +14,7 @@ from django.core.management import call_command
 from django.urls import reverse
 
 from accounts.access import forget
-from accounts.models import AccessToken, Role, User
+from accounts.models import AccessToken, Role, User, UserRole
 from audit.models import AuditLog
 from common.factories import priced_event
 from common.testing import ApiTestCase
@@ -32,14 +32,22 @@ class LogisticsCase(ApiTestCase):
         call_command("seed_rbac", stdout=StringIO())
         self.event, _ = priced_event(code="NYC26", name="NYC 2026")
         self.other_event, _ = priced_event(code="WS26", name="Winter School")
-        self.logistics = self.staff("store@example.com", "logistics")
-        self.viewer = self.staff("viewer@example.com", "reporting-officer")
+        # Logistics is the events team's work: a system role, every event.
+        self.logistics = self.events_team("store@example.com")
+        # Sees the store (to plan spending against it) but changes nothing.
+        self.viewer = self.staff("viewer@example.com", "event-treasurer")
         self.gate = self.staff("gate@example.com", "gate")
         self.as_(self.logistics)
 
     def staff(self, email, role, event=None):
         user = User.objects.create_user(email=email, password="pw", full_name=email.split("@")[0].title())
         EventUserAssignment.objects.create(event=event or self.event, user=user, role=Role.objects.get(slug=role))
+        forget(user)
+        return user
+
+    def events_team(self, email):
+        user = User.objects.create_user(email=email, password="pw", full_name=email.split("@")[0].title())
+        UserRole.objects.create(user=user, role=Role.objects.get(slug="events-team"))
         forget(user)
         return user
 
@@ -67,14 +75,22 @@ class AccessTests(LogisticsCase):
         self.as_(self.gate)
         self.assertEqual(self.client.get(self.url("store")).status_code, 403)
 
-    def test_a_viewer_sees_but_cannot_change(self):
+    def test_the_treasurer_sees_but_cannot_change(self):
         self.as_(self.viewer)
         self.assertEqual(self.client.get(self.url("store")).status_code, 200)
         response = self.client.post(self.url("store"), {"name": "Rice", "unit": "kg"}, format="json")
         self.assertEqual(response.status_code, 403)
 
+    def test_an_organiser_does_not_see_the_store(self):
+        self.as_(self.staff("org@example.com", "event-administrator"))
+        self.assertEqual(self.client.get(self.url("store")).status_code, 403)
+
     def test_another_event_is_out_of_reach(self):
+        self.as_(self.viewer)
         self.assertEqual(self.client.get(self.url("store", event=self.other_event)).status_code, 403)
+
+    def test_the_events_team_reaches_every_event(self):
+        self.assertEqual(self.client.get(self.url("store", event=self.other_event)).status_code, 200)
 
 
 class StoreTests(LogisticsCase):

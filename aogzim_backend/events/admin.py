@@ -42,9 +42,8 @@ class PricingPeriodInline(admin.TabularInline):
             return "Save the period, then set its prices below."
         prices = period.prices.select_related("category")
         if not prices:
-            return format_html(
-                '<span style="color:#b3261e">No prices set — registration will fail.</span>'
-            )
+            # Django 6 requires an argument: format_html() with none is an error.
+            return format_html('<span style="color:#b3261e">{}</span>', "No prices set — registration will fail.")
         return ", ".join(f"{price.category.name} {price.amount}" for price in prices)
 
 
@@ -62,9 +61,7 @@ class CustomFieldInline(admin.TabularInline):
             return "—"
         values = list(field.options.values_list("value", flat=True))
         if not values:
-            return format_html(
-                '<span style="color:#b3261e">None yet — add them on the field’s own page.</span>'
-            )
+            return format_html('<span style="color:#b3261e">{}</span>', "None yet — add them on the field’s own page.")
         return ", ".join(values)
 
 
@@ -137,7 +134,7 @@ class EventAdmin(admin.ModelAdmin):
     def registration_state(self, event):
         reason = event.registration_blocked_reason()
         if not reason:
-            return format_html('<span style="color:#1b7f3b">Open</span>')
+            return format_html('<span style="color:#1b7f3b">{}</span>', "Open")
         return format_html('<span style="color:#8a6d00">{}</span>', reason)
 
     @admin.display(description="Registrations")

@@ -1,0 +1,41 @@
+{% extends "admin/base_site.html" %}
+{% block extrastyle %}{{ block.super }}
+<style>
+  .health td, .health th { vertical-align: top; padding: 10px 12px; }
+  .state { font-weight: 600; white-space: nowrap; }
+  .state-good { color: #1b7f3b; }
+  .state-warn { color: #8a6d00; }
+  .state-bad  { color: #b3261e; }
+  .fix { color: var(--body-quiet-color); margin-top: 4px; }
+</style>
+{% endblock %}
+{% block breadcrumbs %}<ol class="breadcrumbs"><li><a href="{% url 'admin:index' %}">Home</a></li><li aria-current="page">System health</li></ol>{% endblock %}
+{% block content %}
+<div id="content-main">
+  <p>
+    {% if problems %}<strong class="state-bad">{{ problems }} problem{{ problems|pluralize }} need{{ problems|pluralize:"s," }} attention.</strong>
+    {% elif warnings %}<strong class="state-warn">Working, with {{ warnings }} warning{{ warnings|pluralize }}.</strong>
+    {% else %}<strong class="state-good">Everything checks out.</strong>{% endif %}
+  </p>
+  <div class="module">
+    <table class="health" style="width:100%">
+      <thead><tr><th>Check</th><th>State</th><th>Detail</th></tr></thead>
+      <tbody>
+      {% for check in checks %}
+        <tr>
+          <th scope="row">{{ check.name }}</th>
+          <td class="state state-{{ check.state }}">{% if check.state == "good" %}OK{% elif check.state == "warn" %}Warning{% else %}Problem{% endif %}</td>
+          <td>{{ check.detail }}{% if check.fix %}<div class="fix">{{ check.fix }}</div>{% endif %}</td>
+        </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  <div class="module" style="margin-top:24px">
+    <table style="width:100%">
+      <caption>The system</caption>
+      {% for label, value in facts %}<tr><th scope="row" style="width:220px">{{ label }}</th><td>{{ value }}</td></tr>{% endfor %}
+    </table>
+  </div>
+</div>
+{% endblock %}

@@ -16,7 +16,7 @@ from django.urls import reverse
 from django.utils import timezone
 
 from accounts.access import forget
-from accounts.models import AccessToken, Role, User, UserRole
+from accounts.models import AccessToken, Permission, Role, User, UserRole
 from audit.models import AuditLog
 from common.factories import make_attendee, make_contact, make_registration, priced_event
 from common.testing import ApiTestCase
@@ -206,8 +206,12 @@ class AccessTests(GateCase):
         response = self.client.get(self.url("payment-list"))
         self.assertEqual(response.status_code, 403)
 
-    def test_a_viewer_sees_attendance_but_cannot_scan(self):
-        viewer = self.staff("viewer@example.com", "reporting-officer")
+    def test_seeing_attendance_is_not_permission_to_scan(self):
+        # No standard role sees attendance without scanning; a hand-made one
+        # shows the two permissions are checked separately.
+        watcher = Role.objects.create(name="Attendance only", slug="attendance-only", kind=Role.EVENT)
+        watcher.permissions.set(Permission.objects.filter(code__in=["events.view", "checkin.view"]))
+        viewer = self.staff("viewer@example.com", "attendance-only")
         self.sign_in(viewer)
         self.assertEqual(self.client.get(self.url("attendance")).status_code, 200)
         body = {"scans": [{"reference": self.paid.reference, "client_id": str(uuid.uuid4())}]}
@@ -226,8 +230,6 @@ class AccessTests(GateCase):
         self.assertEqual(self.client.get(self.url("checkin-roster")).status_code, 403)
 
     def test_a_region_limited_scanner_stays_in_their_region(self):
-        role = Role.objects.get(slug="ministry-organiser")
-        role.permissions.add(*role.permissions.model.objects.filter(code="checkin.scan"))
         organiser = self.staff("org@example.com", "ministry-organiser", region=self.gokwe)
         self.sign_in(organiser)
 
@@ -249,7 +251,7 @@ class AccessTests(GateCase):
 
 class BadgeTests(GateCase):
     def test_badges_are_for_confirmed_registrations_only(self):
-        desk = self.staff("desk@example.com", "registration-officer")
+        desk = self.staff("desk@example.com", "event-administrator")
         self.sign_in(desk)
         response = self.client.get(self.url("badges"))
         self.assertEqual([row["name"] for row in response.data["people"]], ["Rudo"])

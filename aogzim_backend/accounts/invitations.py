@@ -8,8 +8,8 @@ Sending is `users.create`. What the new person may do is decided at the moment
 of inviting and checked against the inviter's own rights then, with the same
 rules as everywhere else:
 
-* a system role needs `roles.manage`, and one covering every event needs a
-  superuser — as on People;
+* a system role needs `roles.manage`, and System Administrator needs a
+  superuser — as on People (`access.cannot_give_system_roles`);
 * an event role must be one the inviter could give on that event themselves
   (`access.cannot_grant`) — as on an event's Team tab;
 * a region-limited role (Ministry Organiser) needs a region.
@@ -32,7 +32,7 @@ from rest_framework.views import APIView
 
 from audit.record import record
 
-from .access import cannot_grant, forget, grants
+from .access import cannot_give_system_roles, cannot_grant, forget
 from .api import method_permissions
 from .emails import invitation_email
 from .models import Invitation, Role, User, UserRole
@@ -235,16 +235,10 @@ class InvitationList(_Unscoped, APIView):
             return [], None, f"No such role: {', '.join(sorted(unknown))}."
         if any(role.kind != Role.SYSTEM for role in system_roles):
             return [], None, "Event roles are given on an event, not as system roles."
-        if system_roles and not (
-            inviter.is_superuser or "roles.manage" in grants(inviter)[0]
-        ):
-            return [], None, "Inviting somebody is one permission; granting system roles is another."
-        over_reach = [role.name for role in system_roles if role.all_events]
-        if over_reach and not inviter.is_superuser:
-            return [], None, (
-                f"Only a superuser can grant {', '.join(over_reach)} — it covers every "
-                "event, without per-event assignment."
-            )
+        if system_roles:
+            problem = cannot_give_system_roles(inviter, system_roles)
+            if problem:
+                return [], None, problem
 
         event_role = None
         if data.get("event_role"):

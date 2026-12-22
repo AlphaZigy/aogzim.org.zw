@@ -35,7 +35,9 @@ class BooksCase(ApiTestCase):
         call_command("seed_rbac", stdout=StringIO())
         self.event, _ = priced_event(code="NYC26", name="NYC 2026")
         self.other_event, _ = priced_event(code="WS26", name="Winter School")
-        self.coordinator = self.staff("coord@example.com", "event-administrator")
+        # The events team records collections and proposes spending; only a
+        # treasurer verifies, approves and pays.
+        self.coordinator = self.events_team("coord@example.com")
         self.treasurer = self.staff("treasurer@example.com", "event-treasurer")
         self.second_treasurer = self.staff("treasurer2@example.com", "event-treasurer")
         self.gate = self.staff("gate@example.com", "gate")
@@ -47,6 +49,12 @@ class BooksCase(ApiTestCase):
         EventUserAssignment.objects.create(
             event=event or self.event, user=user, role=Role.objects.get(slug=event_role)
         )
+        forget(user)
+        return user
+
+    def events_team(self, email):
+        user = User.objects.create_user(email=email, password="pw", full_name=email.split("@")[0].title())
+        UserRole.objects.create(user=user, role=Role.objects.get(slug="events-team"))
         forget(user)
         return user
 
@@ -114,7 +122,7 @@ class AccessTests(BooksCase):
         self.assertEqual(self.client.get(self.url("finance-collections")).status_code, 403)
         self.assertEqual(self.client.get(self.url("finance-budget")).status_code, 403)
 
-    def test_a_coordinator_records_and_proposes_but_cannot_approve_or_pay(self):
+    def test_the_events_team_records_and_proposes_but_cannot_approve_or_verify(self):
         self.as_(self.coordinator)
         self.assertEqual(self.collection().status_code, 201)
         line_id = self.line().data["id"]
@@ -123,10 +131,15 @@ class AccessTests(BooksCase):
         self.post("finance-collection-verify", expect=403, pk=collection_id)
 
     def test_the_summary_needs_financial_reports(self):
-        self.as_(self.coordinator)
+        self.as_(self.staff("org@example.com", "event-administrator"))
         self.assertEqual(self.client.get(self.url("finance-summary")).status_code, 403)
-        self.as_(self.treasurer)
-        self.assertEqual(self.client.get(self.url("finance-summary")).status_code, 200)
+        for user in (self.treasurer, self.coordinator):
+            self.as_(user)
+            self.assertEqual(self.client.get(self.url("finance-summary")).status_code, 200)
+
+    def test_an_organiser_does_not_see_the_books(self):
+        self.as_(self.staff("org@example.com", "event-administrator"))
+        self.assertEqual(self.client.get(self.url("finance-collections")).status_code, 403)
 
     def test_a_treasurer_of_one_event_cannot_touch_another(self):
         self.as_(self.treasurer)
@@ -134,8 +147,7 @@ class AccessTests(BooksCase):
         self.assertEqual(response.status_code, 403)
 
     def test_an_entry_from_another_event_is_not_found(self):
-        elsewhere = self.staff("elsewhere@example.com", "event-administrator", event=self.other_event)
-        self.as_(elsewhere)
+        self.as_(self.coordinator)
         response = self.client.post(
             self.url("finance-collections", event=self.other_event),
             {"day": str(TODAY), "session": "morning", "kind": "tithes", "amounts": {"USD": "5"}},
@@ -248,8 +260,6 @@ class DonationTests(BooksCase):
     def test_receipts_are_numbered_per_event(self):
         self.assertEqual(self.give().data["receipt_no"], "NYC26-D0001")
         self.assertEqual(self.give().data["receipt_no"], "NYC26-D0002")
-        other = self.staff("ws@example.com", "event-administrator", event=self.other_event)
-        self.as_(other)
         self.assertEqual(self.give(event=self.other_event).data["receipt_no"], "WS26-D0001")
 
     def test_a_voided_donation_keeps_its_number(self):
@@ -275,7 +285,7 @@ class DonationTests(BooksCase):
         self.assertEqual(self.give(client_id=client_id).status_code, 200)
         self.assertEqual(Donation.objects.count(), 1)
 
-    def test_a_coordinator_cannot_void(self):
+    def test_the_events_team_cannot_void(self):
         donation_id = self.give().data["id"]
         self.post("finance-donation-void", {"reason": "x"}, expect=403, pk=donation_id)
 
@@ -330,7 +340,7 @@ class BudgetTests(BooksCase):
         self.post("finance-line-void", {"reason": "Not needed"}, expect=200, pk=line_id)
 
     def test_someone_else_cannot_withdraw_it_without_approval_rights(self):
-        other = self.staff("coord2@example.com", "event-administrator")
+        other = self.events_team("coord2@example.com")
         self.as_(self.coordinator)
         line_id = self.line().data["id"]
         self.as_(other)

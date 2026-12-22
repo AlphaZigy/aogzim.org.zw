@@ -5,7 +5,8 @@ The rules under test:
 
 * a role on an event's team applies to that event and no other;
 * an event role cannot carry organisation-wide powers such as creating users;
-* nobody can give somebody else more than they hold on that event;
+* the events team appoints anyone to an event, the treasurer included; anybody
+  else can give no more than they hold on that event;
 * a region-scoped role confines its holder to their own region, and a holder
   with no region on file is confined to nothing at all;
 * somebody holding only an event role may still sign in.
@@ -60,7 +61,7 @@ class PerEventRoleTests(EventRoleCase):
     def test_a_role_applies_on_its_own_event_only(self):
         tinashe = self.person("tinashe@example.com")
         self.put_on(tinashe, self.nyc, "event-treasurer")
-        self.put_on(tinashe, self.winter, "registration-officer")
+        self.put_on(tinashe, self.winter, "event-administrator")
 
         self.assertTrue(has_permission(tinashe, "reports.financial", self.nyc))
         self.assertFalse(has_permission(tinashe, "reports.financial", self.winter))
@@ -68,7 +69,7 @@ class PerEventRoleTests(EventRoleCase):
 
     def test_events_without_an_assignment_stay_invisible(self):
         tinashe = self.person("tinashe@example.com")
-        self.put_on(tinashe, self.nyc, "registration-officer")
+        self.put_on(tinashe, self.nyc, "event-administrator")
 
         self.assertEqual(
             list(visible_events(tinashe, Event.objects.all())), [self.nyc]
@@ -76,17 +77,17 @@ class PerEventRoleTests(EventRoleCase):
         self.assertFalse(has_permission(tinashe, "events.view", self.winter))
 
     def test_an_event_role_cannot_carry_organisation_wide_powers(self):
-        role = Role.objects.get(slug="registration-officer")
+        role = Role.objects.get(slug="event-administrator")
         role.permissions.add(Permission.objects.get(code="users.create"))
         tinashe = self.person("tinashe@example.com")
-        self.put_on(tinashe, self.nyc, "registration-officer")
+        self.put_on(tinashe, self.nyc, "event-administrator")
 
         self.assertFalse(has_permission(tinashe, "users.create"))
 
     def test_an_assignment_without_a_role_still_uses_the_persons_own_roles(self):
         """How every assignment made before roles were per event keeps working."""
         old_hand = self.person("old@example.com")
-        self.give(old_hand, "registration-officer")
+        self.give(old_hand, "event-administrator")
         EventUserAssignment.objects.create(event=self.nyc, user=old_hand)
         forget(old_hand)
 
@@ -101,22 +102,30 @@ class PerEventRoleTests(EventRoleCase):
 
 
 class GrantingTests(EventRoleCase):
-    def test_a_coordinator_cannot_make_somebody_treasurer(self):
-        coordinator = self.person("coord@example.com")
-        self.put_on(coordinator, self.nyc, "event-administrator")
+    def test_an_organiser_cannot_make_somebody_treasurer(self):
+        organiser = self.person("org@example.com")
+        self.put_on(organiser, self.nyc, "event-administrator")
         treasurer = Role.objects.get(slug="event-treasurer")
 
-        problem = cannot_grant(coordinator, treasurer, self.nyc)
+        problem = cannot_grant(organiser, treasurer, self.nyc)
         self.assertIn("reports.financial", problem)
 
-    def test_a_coordinator_can_give_the_desk_role(self):
-        coordinator = self.person("coord@example.com")
-        self.put_on(coordinator, self.nyc, "event-administrator")
-        desk = Role.objects.get(slug="registration-officer")
+    def test_an_organiser_holding_its_rights_can_give_the_gate_role(self):
+        organiser = self.person("org@example.com")
+        self.put_on(organiser, self.nyc, "event-administrator")
+        gate = Role.objects.get(slug="gate")
 
-        self.assertIsNone(cannot_grant(coordinator, desk, self.nyc))
+        self.assertIsNone(cannot_grant(organiser, gate, self.nyc))
         # …but only on their own event.
-        self.assertIsNotNone(cannot_grant(coordinator, desk, self.winter))
+        self.assertIsNotNone(cannot_grant(organiser, gate, self.winter))
+
+    def test_the_events_team_appoints_the_treasurer(self):
+        team = self.person("team@example.com")
+        self.give(team, "events-team")
+        treasurer = Role.objects.get(slug="event-treasurer")
+
+        self.assertIsNone(cannot_grant(team, treasurer, self.nyc))
+        self.assertIsNone(cannot_grant(team, treasurer, self.winter))
 
     def test_a_system_role_is_never_given_through_an_event(self):
         admin = User.objects.create_superuser(
@@ -142,10 +151,10 @@ class RegionLimitTests(EventRoleCase):
         self.give(team, "events-team")
         self.assertIsNone(region_limit(team, self.nyc))
 
-    def test_a_desk_role_is_not_limited(self):
-        desk = self.person("desk@example.com", region=self.gokwe)
-        self.put_on(desk, self.nyc, "registration-officer")
-        self.assertIsNone(region_limit(desk, self.nyc))
+    def test_a_whole_event_organiser_is_not_limited(self):
+        organiser = self.person("org@example.com", region=self.gokwe)
+        self.put_on(organiser, self.nyc, "event-administrator")
+        self.assertIsNone(region_limit(organiser, self.nyc))
 
 
 class RegionEnforcementTests(EventRoleCase):
@@ -232,7 +241,7 @@ class OverviewFinanceTests(EventRoleCase):
     def test_a_treasurer_of_one_event_sees_no_money_across_events(self):
         tinashe = self.person("tinashe@example.com")
         self.put_on(tinashe, self.nyc, "event-treasurer")
-        self.put_on(tinashe, self.winter, "reporting-officer")
+        self.put_on(tinashe, self.winter, "gate")
         _token, plain = AccessToken.objects.issue(tinashe)
         self.client.credentials(HTTP_AUTHORIZATION=f"Bearer {plain}")
 
@@ -241,13 +250,18 @@ class OverviewFinanceTests(EventRoleCase):
 
 
 class TeamEndpointTests(EventRoleCase):
+    """An event's Team tab, used by the events team."""
+
     def setUp(self):
         super().setUp()
         self.coordinator = self.person("coord@example.com")
-        self.put_on(self.coordinator, self.nyc, "event-administrator")
-        _token, plain = AccessToken.objects.issue(self.coordinator)
-        self.client.credentials(HTTP_AUTHORIZATION=f"Bearer {plain}")
+        self.give(self.coordinator, "events-team")
+        self.sign_in(self.coordinator)
         self.url = reverse("events:organisers", kwargs={"event_id": self.nyc.pk})
+
+    def sign_in(self, user):
+        _token, plain = AccessToken.objects.issue(user)
+        self.client.credentials(HTTP_AUTHORIZATION=f"Bearer {plain}")
 
     def test_adding_somebody_with_an_event_role(self):
         newcomer = self.person("new@example.com", region=self.masvingo)
@@ -260,22 +274,31 @@ class TeamEndpointTests(EventRoleCase):
         self.assertEqual(entry["event_role"]["slug"], "ministry-organiser")
         self.assertTrue(has_permission(newcomer, "registrations.create", self.nyc))
 
-    def test_refused_when_it_would_hand_out_more_than_the_coordinator_holds(self):
+    def test_the_events_team_appoints_a_treasurer(self):
         newcomer = self.person("new@example.com")
         role = Role.objects.get(slug="event-treasurer")
 
         response = self.client.post(self.url, {"user": newcomer.pk, "role": role.pk}, format="json")
 
-        self.assertEqual(response.status_code, 400)
-        self.assertIn("reports.financial", response.data["detail"])
+        self.assertEqual(response.status_code, 201, response.data)
+        self.assertTrue(has_permission(newcomer, "payments.verify", self.nyc))
+        self.assertFalse(has_permission(newcomer, "payments.verify", self.winter))
 
-    def test_only_grantable_roles_are_offered(self):
+    def test_an_organiser_cannot_change_the_team(self):
+        organiser = self.person("org@example.com")
+        self.put_on(organiser, self.nyc, "event-administrator")
+        self.sign_in(organiser)
+        newcomer = self.person("new@example.com")
+        role = Role.objects.get(slug="gate")
+
+        response = self.client.post(self.url, {"user": newcomer.pk, "role": role.pk}, format="json")
+
+        self.assertEqual(response.status_code, 403)
+
+    def test_every_event_role_is_offered_and_no_system_role(self):
         url = reverse("events:team-roles", kwargs={"event_id": self.nyc.pk})
         slugs = {row["slug"] for row in self.client.get(url).data}
-        self.assertIn("registration-officer", slugs)
-        self.assertIn("ministry-organiser", slugs)
-        self.assertNotIn("event-treasurer", slugs)  # needs reports.financial
-        self.assertNotIn("finance-officer", slugs)  # a system role
+        self.assertEqual(slugs, {"ministry-organiser", "event-administrator", "event-treasurer", "gate"})
 
     def test_a_region_limited_role_needs_a_region(self):
         newcomer = self.person("new@example.com")
