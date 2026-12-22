@@ -272,6 +272,39 @@ class EventState(EventScopedView):
         return Response(EventSerializer(event).data)
 
 
+# --------------------------------------------------------------- my work ----
+
+
+class MyWork(APIView):
+    """
+    The home screen: for each current event this person works on, what is
+    waiting for them. Capped, because a home screen is not a report.
+    """
+
+    def get_permissions(self):
+        from rest_framework.permissions import IsAuthenticated
+
+        return [IsAuthenticated()]
+
+    def get(self, request):
+        from .work import current_events, work_for
+
+        events = current_events(request.user, Event.objects.all())[:12]
+        return Response({"events": [work_for(request.user, event) for event in events]})
+
+
+class EventWork(EventScopedView):
+    """One event's home page: its state, and this person's part in it."""
+
+    permission_classes = [EventPermission]
+    required_permission = "events.view"
+
+    def get(self, request, event_id):
+        from .work import work_for
+
+        return Response(work_for(request.user, self.get_event()))
+
+
 # ------------------------------------------------------------- categories ----
 
 

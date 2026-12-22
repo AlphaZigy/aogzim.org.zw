@@ -45,7 +45,9 @@ const Guarded = lazy(() =>
 const Dashboard = lazy(() => import('./pages/Dashboard'))
 const EventsList = lazy(() => import('./pages/manage/EventsList'))
 const NewEvent = lazy(() => import('./pages/manage/NewEvent'))
+const EventHome = lazy(() => import('./pages/manage/EventHome'))
 const EventEditor = lazy(() => import('./pages/manage/EventEditor'))
+const DeskRegister = lazy(() => import('./pages/manage/DeskRegister'))
 const Registrations = lazy(() => import('./pages/manage/Registrations'))
 const RegistrationsPicker = lazy(() =>
   import('./pages/manage/Registrations').then((module) => ({
@@ -138,7 +140,23 @@ export default function App() {
                 path="events/:id"
                 element={
                   <Guarded permission="events.view">
+                    <EventHome />
+                  </Guarded>
+                }
+              />
+              <Route
+                path="events/:id/settings"
+                element={
+                  <Guarded permission="events.view">
                     <EventEditor />
+                  </Guarded>
+                }
+              />
+              <Route
+                path="events/:id/register"
+                element={
+                  <Guarded permission="registrations.create">
+                    <DeskRegister />
                   </Guarded>
                 }
               />

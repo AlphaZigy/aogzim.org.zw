@@ -15,15 +15,12 @@
 
 import { NavLink, Outlet } from 'react-router-dom'
 import {
-  BarChart3,
-  BookOpen,
   CalendarDays,
-  ClipboardList,
+  Church,
+  House,
   LogOut,
-  ScanLine,
   UserRound,
   Users,
-  Wallet,
   type LucideProps,
 } from 'lucide-react'
 import type { ComponentType, ReactNode } from 'react'
@@ -37,45 +34,28 @@ type Item = {
   label: string
   short: string
   icon: ComponentType<LucideProps>
-  /** The permission that makes this section worth showing at all. */
+  /** The permission that makes this section worth showing at all; '' for everyone. */
   permission: string
 }
 
+/*
+  Few places, on purpose. The people using this are not technical, so the
+  menu does not list sections to explore: Home says what is waiting for them,
+  Events leads to an event's own home page, and everything about an event —
+  registrations, payments, the gate, the books — is one tap from there. The
+  old section addresses (/manage/payments and so on) still work for bookmarks.
+*/
 const ITEMS: Item[] = [
-  { to: '/manage', label: 'Dashboard', short: 'Home', icon: BarChart3, permission: 'events.view' },
+  { to: '/manage', label: 'Home', short: 'Home', icon: House, permission: '' },
   { to: '/manage/events', label: 'Events', short: 'Events', icon: CalendarDays, permission: 'events.view' },
-  {
-    to: '/manage/registrations',
-    label: 'Registrations',
-    short: 'Reg.',
-    icon: ClipboardList,
-    permission: 'registrations.view',
-  },
-  { to: '/manage/check-in', label: 'Check-in', short: 'Gate', icon: ScanLine, permission: 'checkin.scan' },
-  { to: '/manage/payments', label: 'Payments', short: 'Fees', icon: Wallet, permission: 'payments.view' },
-  { to: '/manage/books', label: 'Books', short: 'Books', icon: BookOpen, permission: 'finance.view' },
   { to: '/manage/people', label: 'People', short: 'People', icon: Users, permission: 'users.view' },
+  { to: '/manage/ministries', label: 'Ministries', short: 'Ministries', icon: Church, permission: 'org.manage' },
 ]
-
-// More than five tabs on a phone and each is too narrow to hit reliably.
-const MAX_TABS = 5
-
-// The sections that make way, in order, when there are too many: the ones
-// reached for at a desk rather than on the move. The header carries them.
-const MAKE_WAY = ['/manage/people', '/manage/books']
 
 export default function AppShell() {
   const { user, can, signOut } = useAuth()
-  const visible = ITEMS.filter((item) => can(item.permission))
-  const inHeader: Item[] = []
-  let tabs = visible
-  for (const path of MAKE_WAY) {
-    if (tabs.length <= MAX_TABS) break
-    const item = tabs.find((candidate) => candidate.to === path)
-    if (!item) continue
-    inHeader.push(item)
-    tabs = tabs.filter((candidate) => candidate !== item)
-  }
+  const visible = ITEMS.filter((item) => !item.permission || can(item.permission))
+  const tabs = visible
 
   return (
     <div className="min-h-[100svh] lg:flex">
@@ -129,18 +109,7 @@ export default function AppShell() {
         <header className="flex items-center justify-between gap-3 border-b border-line px-4 py-3 lg:hidden print:hidden">
           <BrandLink size="sm" descriptor="Mashava Ultra" lead="system" to="/manage" />
           <div className="flex items-center gap-1">
-            {inHeader.map((item) => (
-              <NavLink
-                key={item.to}
-                to={item.to}
-                className={({ isActive }) => `btn btn-quiet ${isActive ? 'nav-link-active' : ''}`}
-                aria-label={item.label}
-              >
-                <item.icon size={18} aria-hidden />
-              </NavLink>
-            ))}
-            {/* Profile gets no tab of its own: six tabs on a phone leaves each
-                too narrow to hit reliably. It lives here, which is where a
+            {/* Profile gets no tab of its own. It lives here, which is where a
                 person looks for themselves anyway. */}
             <NavLink
               to="/manage/profile"

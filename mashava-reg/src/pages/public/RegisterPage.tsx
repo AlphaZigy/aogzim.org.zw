@@ -17,7 +17,7 @@
  * through when the person confirms.
  */
 
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
 import { useFieldArray, useForm } from 'react-hook-form'
 import type { Control, FieldValues, UseFormReturn } from 'react-hook-form'
@@ -29,6 +29,7 @@ import {
   duplicatesFrom,
   formErrors,
   isRefusal,
+  useOrganiserRegister,
   useRegions,
   useRegister,
   type AttendeeInput,
@@ -105,10 +106,32 @@ export default function RegisterPage() {
   return <Form event={event} />
 }
 
-function Form({ event }: { event: PublicEventDetail }) {
+/**
+ * At the desk: an organiser registering somebody from inside the portal.
+ *
+ * The same form, sent through the organiser endpoint — so the registration
+ * names who entered it, a region organiser's region is fixed (the server
+ * refuses any other), and it is refused or allowed by the organiser's rights
+ * rather than by whether the public form is open.
+ */
+export type Desk = {
+  eventId: number
+  /** Set when the organiser looks after one region only. */
+  region: { id: number; name: string } | null
+  onRegistered: (confirmation: Confirmation) => void
+  onCancel: () => void
+}
+
+export function Form({ event, desk }: { event: PublicEventDetail; desk?: Desk }) {
   const navigate = useNavigate()
-  const { data: regions } = useRegions()
-  const submit = useRegister(event.slug)
+  const { data: allRegions } = useRegions()
+  const publicSubmit = useRegister(event.slug)
+  const deskSubmit = useOrganiserRegister(desk?.eventId ?? 0)
+  const submit = desk ? deskSubmit : publicSubmit
+  const regions = desk?.region
+    ? (allRegions ?? []).filter((region) => region.id === desk.region?.id)
+    : allRegions
+  const Shell = desk ? DeskShell : PublicShell
 
   const [duplicates, setDuplicates] = useState<Duplicate[] | null>(null)
   const [refusal, setRefusal] = useState('')
@@ -119,15 +142,30 @@ function Form({ event }: { event: PublicEventDetail }) {
     [event.custom_fields],
   )
 
+  const fresh = (): AttendeeInput => ({
+    ...blankAttendee(),
+    region: desk?.region ? (String(desk.region.id) as unknown as number) : '',
+  })
   const form = useForm<FormValues>({
     defaultValues: {
       contact: { full_name: '', phone: '', email: '' },
-      attendees: [blankAttendee()],
+      attendees: [fresh()],
       website: '',
     },
   })
   const attendees = useFieldArray({ control: form.control, name: 'attendees' })
   const watched = form.watch('attendees')
+
+  // A region organiser's region is fixed. The list arrives after the form is
+  // drawn, so the choice is set again once it does, or the box reads "Choose…".
+  const fixedRegion = desk?.region?.id
+  const regionsLoaded = Boolean(regions?.length)
+  useEffect(() => {
+    if (!fixedRegion || !regionsLoaded) return
+    form.getValues('attendees').forEach((_, index) => {
+      form.setValue(`attendees.${index}.region`, String(fixedRegion) as never)
+    })
+  }, [fixedRegion, regionsLoaded, form])
 
   const priceOf = (categoryId: number | '') => {
     if (!event.payment_required) return 0
@@ -145,9 +183,13 @@ function Form({ event }: { event: PublicEventDetail }) {
         ...values,
         acknowledge_duplicates: acknowledge,
       })
-      setConfirmation(result)
       setDuplicates(null)
       window.scrollTo({ top: 0 })
+      if (desk) {
+        desk.onRegistered(result)
+        return
+      }
+      setConfirmation(result)
     } catch (caught) {
       const matches = duplicatesFrom(caught)
       if (matches) {
@@ -190,9 +232,18 @@ function Form({ event }: { event: PublicEventDetail }) {
     )?.[key]?.message
 
   return (
-    <PublicShell back={{ to: `/events/${event.slug}`, label: 'Back to the event' }}>
-      <PageTitle dynamic={event.name} subtitle={dateRange(event.starts_on, event.ends_on)}>
-        Registering for
+    <Shell back={{ to: `/events/${event.slug}`, label: 'Back to the event' }}>
+      <PageTitle
+        dynamic={event.name}
+        subtitle={
+          desk
+            ? desk.region
+              ? `Entered under your name · ${desk.region.name} region`
+              : 'Entered under your name'
+            : dateRange(event.starts_on, event.ends_on)
+        }
+      >
+        {desk ? 'Register someone for' : 'Registering for'}
       </PageTitle>
 
       {refusal ? (
@@ -351,7 +402,7 @@ function Form({ event }: { event: PublicEventDetail }) {
         <Button
           variant="secondary"
           icon={Plus}
-          onClick={() => attendees.append(blankAttendee())}
+          onClick={() => attendees.append(fresh())}
           className="w-full sm:w-auto"
         >
           Add another attendee
@@ -382,7 +433,10 @@ function Form({ event }: { event: PublicEventDetail }) {
         </Card>
 
         <div className="action-bar">
-          <Button variant="secondary" onClick={() => navigate(`/events/${event.slug}`)}>
+          <Button
+            variant="secondary"
+            onClick={() => (desk ? desk.onCancel() : navigate(`/events/${event.slug}`))}
+          >
             Cancel
           </Button>
           <Button
@@ -425,8 +479,13 @@ function Form({ event }: { event: PublicEventDetail }) {
           If that is a different person with the same name, carry on.
         </p>
       </ConfirmSheet>
-    </PublicShell>
+    </Shell>
   )
+}
+
+/** Inside the portal the frame is already there; the form needs none of its own. */
+function DeskShell({ children }: { children: ReactNode; back?: unknown }) {
+  return <div>{children}</div>
 }
 
 /**

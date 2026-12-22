@@ -1,8 +1,7 @@
 /**
- * The organiser's landing screen: the year, across every event.
- *
- * Three people open this and want different things from it, so it answers all
- * three in one pass and in this order:
+ * The landing screen. First, for everybody: what is waiting for *you* on each
+ * current event (YourWork). Then, for those who look after the whole year,
+ * the year across every event — which answers three questions, in this order:
  *
  * **What needs doing** — an event taking registrations it cannot price, one
  * that is full, one closing on Friday. This goes first because it is the only
@@ -33,11 +32,12 @@ import {
   CalendarDays,
   CircleAlert,
   Info,
-  Users,
 } from 'lucide-react'
 
 import { useAuth } from '../lib/auth'
-import { dateRange, money, useEvents } from '../lib/events'
+import { dateRange, money } from '../lib/events'
+import { useMyWork } from '../lib/work'
+import { TodoList, WorkActions } from '../components/Work'
 import { useOverview, type AttentionItem, type Overview } from '../lib/overview'
 import {
   Bars,
@@ -50,7 +50,7 @@ import {
   YearLines,
   type Pair,
 } from '../components/charts'
-import { Card, EmptyState, PageTitle, Pill, Skeleton } from '../components/ui'
+import { Card, EmptyState, Notice, PageTitle, Pill, Skeleton } from '../components/ui'
 
 export default function Dashboard() {
   const { user, can } = useAuth()
@@ -58,31 +58,102 @@ export default function Dashboard() {
 
   const first = user.full_name.split(' ')[0]
 
+  // Everybody starts with what is waiting for them. The year's figures follow
+  // for those who look after the whole year.
   return (
     <div className="space-y-6">
-      {can('reports.view') ? (
-        <YearDashboard greeting={first} />
-      ) : (
-        <>
-          <PageTitle dynamic={first} subtitle="Here is what you are working on.">
-            Welcome,
-          </PageTitle>
-          <MyEvents />
-        </>
-      )}
+      <PageTitle dynamic={first} subtitle="Here is what is waiting for you.">
+        Welcome,
+      </PageTitle>
+      <YourWork />
+      {/* The year is for those who look after every event — the events team,
+          the overall treasurer, the system administrator. An organiser's
+          figures are on their own event's page, counted for their region. */}
+      {can('reports.view') && (user.is_superuser || user.roles.length > 0) ? (
+        <YearDashboard />
+      ) : null}
     </div>
+  )
+}
+
+/* ------------------------------------------------------------- your work -- */
+
+/**
+ * One card per current event: what this person is there, what is waiting for
+ * them, and the buttons for what they do most. An organiser sees their
+ * region's unpaid people and the cash they hold; a treasurer, what to check;
+ * a gate helper, the gate.
+ */
+function YourWork() {
+  const { data, isPending, isError } = useMyWork()
+
+  if (isPending) {
+    return (
+      <div className="grid gap-3 lg:grid-cols-2">
+        <Skeleton className="h-40" />
+        <Skeleton className="h-40" />
+      </div>
+    )
+  }
+  if (isError) {
+    return <Notice tone="error">Your events could not be loaded. Check the connection.</Notice>
+  }
+  if (!data.events.length) {
+    return (
+      <EmptyState icon={CalendarDays} title="No current events">
+        Events you are on appear here while they are coming up or running. Past
+        events are under Events.
+      </EmptyState>
+    )
+  }
+
+  return (
+    <section className="grid gap-4 lg:grid-cols-2">
+      {data.events.map((work) => (
+        <Card key={work.id}>
+          <Link
+            to={`/manage/events/${work.id}`}
+            className="group flex items-start justify-between gap-3"
+          >
+            <span className="min-w-0">
+              <span className="block font-semibold leading-snug group-hover:text-primary">
+                {work.name}
+              </span>
+              <span className="mt-1 block text-[0.8125rem] text-muted">
+                {[dateRange(work.starts_on, work.ends_on), work.role, work.region]
+                  .filter(Boolean)
+                  .join(' · ')}
+              </span>
+            </span>
+            <span className="flex shrink-0 items-center gap-2">
+              {work.registration_open ? (
+                <Pill tone="good">Open</Pill>
+              ) : (
+                <Pill tone="warn">Closed</Pill>
+              )}
+              <ArrowRight size={16} className="text-muted" aria-hidden />
+            </span>
+          </Link>
+          <div className="mt-4">
+            <TodoList work={work} compact />
+          </div>
+          <div className="mt-4">
+            <WorkActions work={work} />
+          </div>
+        </Card>
+      ))}
+    </section>
   )
 }
 
 /* ------------------------------------------------------------------ year -- */
 
-function YearDashboard({ greeting }: { greeting: string }) {
+function YearDashboard() {
   const { data, isPending, isError } = useOverview()
 
   if (isPending) {
     return (
       <>
-        <PageTitle dynamic={greeting}>Welcome,</PageTitle>
         <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
           <Skeleton className="h-24" />
           <Skeleton className="h-24" />
@@ -97,7 +168,6 @@ function YearDashboard({ greeting }: { greeting: string }) {
   if (isError || !data) {
     return (
       <>
-        <PageTitle dynamic={greeting}>Welcome,</PageTitle>
         <EmptyState icon={BarChart3} title="The year could not be loaded">
           Check the connection and try again. Nothing has been lost.
         </EmptyState>
@@ -114,12 +184,13 @@ function YearDashboard({ greeting }: { greeting: string }) {
 
   return (
     <>
-      <PageTitle
-        dynamic={greeting}
-        subtitle={`${data.year} so far, across every event you can see. Last year is counted to ${readable(headline.compared_to)} so the two are like for like.`}
-      >
-        Welcome,
-      </PageTitle>
+      <div className="border-t border-line pt-6">
+        <h2 className="text-lg font-bold">The year</h2>
+        <p className="page-subtitle">
+          {data.year} so far, across every event you can see. Last year is counted to{' '}
+          {readable(headline.compared_to)} so the two are like for like.
+        </p>
+      </div>
 
       {empty ? (
         <EmptyState icon={CalendarDays} title={`Nothing in ${data.year} yet`}>
@@ -481,96 +552,6 @@ function EventByEvent({ data }: { data: Overview }) {
     >
       <Dumbbell data={pairs} nowLabel={String(data.year)} beforeLabel={String(data.previous)} />
     </Figure>
-  )
-}
-
-/* ------------------------------------------------ the no-reports fallback -- */
-
-/**
- * For somebody without `reports.view` — a registration officer at a desk.
- *
- * They get the events they are assigned to and nothing else, because that is
- * genuinely all they need and everything else would be refused anyway.
- */
-function MyEvents() {
-  const { can } = useAuth()
-  const { data, isPending } = useEvents()
-
-  if (isPending) {
-    return (
-      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-        <Skeleton className="h-28" />
-        <Skeleton className="h-28" />
-        <Skeleton className="h-28" />
-      </div>
-    )
-  }
-
-  if (!data || data.length === 0) {
-    return (
-      <EmptyState icon={CalendarDays} title="No events yet">
-        Events you are assigned to appear here.
-      </EmptyState>
-    )
-  }
-
-  // Soonest first, and events without a date last — an undated event is
-  // usually a draft, and a draft is not what someone opens the portal for.
-  const sorted = [...data].sort((a, b) => {
-    if (!a.starts_on) return 1
-    if (!b.starts_on) return -1
-    return a.starts_on.localeCompare(b.starts_on)
-  })
-
-  return (
-    <section>
-      <div className="flex items-center justify-between gap-3">
-        <h2 className="section-title">Your events</h2>
-        <Link
-          to="/manage/events"
-          className="inline-flex items-center gap-1 text-[0.8125rem] text-muted hover:text-ink"
-        >
-          All events
-          <ArrowRight size={14} aria-hidden />
-        </Link>
-      </div>
-
-      <div className="mt-3 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-        {sorted.slice(0, 6).map((event) => (
-          <Link
-            key={event.id}
-            to={`/manage/events/${event.id}`}
-            className="card p-4 transition-colors hover:border-primary"
-          >
-            <div className="flex items-start justify-between gap-2">
-              <p className="min-w-0 font-semibold leading-snug">{event.name}</p>
-              {event.registration_state === 'open' ? (
-                <Pill tone="good">Open</Pill>
-              ) : event.is_active ? (
-                <Pill tone="warn">Closed</Pill>
-              ) : (
-                <Pill tone="quiet">Archived</Pill>
-              )}
-            </div>
-            <p className="mt-2 text-[0.8125rem] text-muted">
-              {dateRange(event.starts_on, event.ends_on)}
-            </p>
-            <p className="mt-1 text-sm">
-              <span className="font-semibold tabular-nums">{event.registration_count}</span>
-              <span className="text-muted">
-                {event.capacity ? ` of ${event.capacity} registered` : ' registered'}
-              </span>
-            </p>
-            {can('registrations.view') ? (
-              <span className="mt-2 inline-flex items-center gap-1 text-[0.8125rem] text-primary">
-                <Users size={13} aria-hidden />
-                Registrations
-              </span>
-            ) : null}
-          </Link>
-        ))}
-      </div>
-    </section>
   )
 }
 

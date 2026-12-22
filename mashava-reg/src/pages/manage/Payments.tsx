@@ -18,7 +18,7 @@
  */
 
 import { useEffect, useMemo, useState } from 'react'
-import { Link, useParams } from 'react-router-dom'
+import { Link, useParams, useSearchParams } from 'react-router-dom'
 import {
   BanknoteArrowUp,
   CheckCheck,
@@ -60,6 +60,7 @@ import {
   Tabs,
   TextField,
 } from '../../components/ui'
+import { BackToEvent } from '../../components/Work'
 
 const PAGE = 25
 
@@ -80,12 +81,15 @@ export default function Payments() {
   const { data: event } = useEvent(eventId)
   const { data: allowed } = useEventPermissions(eventId)
 
-  const [view, setView] = useState<View>('all')
+  // The event home links here as ?tab=check (the treasurer's list) or
+  // ?record=1 (straight into recording a payment).
+  const [params] = useSearchParams()
+  const [view, setView] = useState<View>(params.get('tab') === 'check' ? 'check' : 'all')
   const [search, setSearch] = useState('')
   const [statusFilter, setStatusFilter] = useState('')
   const [methodFilter, setMethodFilter] = useState('')
   const [offset, setOffset] = useState(0)
-  const [recording, setRecording] = useState(false)
+  const [recording, setRecording] = useState(params.get('record') === '1')
   const [recordKey, setRecordKey] = useState(0)
   const openRecord = () => {
     setRecordKey((key) => key + 1)
@@ -221,6 +225,7 @@ export default function Payments() {
 
   return (
     <div className="space-y-5">
+      <BackToEvent eventId={eventId} name={event?.name} />
       <div className="flex flex-wrap items-start justify-between gap-3">
         <PageTitle
           dynamic={event?.name}

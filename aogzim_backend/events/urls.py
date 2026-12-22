@@ -27,6 +27,8 @@ urlpatterns = [
     ),
     # --- organiser ----------------------------------------------------------
     path("overview/", views.Overview.as_view(), name="overview"),
+    path("work/", views.MyWork.as_view(), name="my-work"),
+    path("<int:event_id>/work/", views.EventWork.as_view(), name="event-work"),
     path("", views.EventList.as_view(), name="list"),
     path("<int:event_id>/", views.EventDetail.as_view(), name="detail"),
     path("<int:event_id>/state/", views.EventState.as_view(), name="state"),

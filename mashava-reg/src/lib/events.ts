@@ -197,6 +197,7 @@ export function usePublicEvent(slug: string) {
   return useQuery({
     queryKey: keys.publicEvent(slug),
     queryFn: () => api<PublicEventDetail>(`/events/public/${slug}/`),
+    enabled: Boolean(slug),
   })
 }
 
@@ -256,6 +257,7 @@ export function useSetEventState(id: number) {
       api<EventDetail>(`/events/${id}/state/`, { method: 'POST', body }),
     onSuccess: (event) => {
       client.setQueryData(keys.event(id), event)
+      client.invalidateQueries({ queryKey: ['work'] })
       client.invalidateQueries({ queryKey: ['events', 'list'] })
       client.invalidateQueries({ queryKey: keys.publicEvents })
     },

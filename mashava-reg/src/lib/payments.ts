@@ -186,6 +186,7 @@ function useRefreshMoney(eventId?: number) {
       client.invalidateQueries({ queryKey: eventId ? ['payments', eventId] : ['payments'] }),
       client.invalidateQueries({ queryKey: eventId ? ['registrations', eventId] : ['registrations'] }),
       client.invalidateQueries({ queryKey: eventId ? ['ecocash-numbers', eventId] : ['ecocash-numbers'] }),
+      client.invalidateQueries({ queryKey: ['work'] }),
     ])
 }
 

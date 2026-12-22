@@ -28,6 +28,7 @@ import {
   type Point,
 } from '../../components/charts'
 import { EmptyState, Notice, PageTitle, SelectField, Skeleton } from '../../components/ui'
+import { BackToEvent } from '../../components/Work'
 import { RegionScope } from '../../components/RegionScope'
 
 type Statistics = {
@@ -124,7 +125,8 @@ export default function Analytics() {
   if (headline.registered === 0 && headline.cancelled === 0) {
     return (
       <div className="space-y-5">
-        <PageTitle dynamic={event?.name}>Dashboard for</PageTitle>
+        <BackToEvent eventId={eventId} name={event?.name} />
+        <PageTitle dynamic={event?.name}>Figures for</PageTitle>
         <RegionScope eventId={eventId} what="Figures" />
         <EmptyState icon={BarChart3} title="Nothing to report yet">
           The numbers appear as people register. Everything on this page is
@@ -136,6 +138,7 @@ export default function Analytics() {
 
   return (
     <div className="space-y-5">
+      <BackToEvent eventId={eventId} name={event?.name} />
       <div className="flex flex-wrap items-start justify-between gap-3">
         <PageTitle
           dynamic={event?.name}
@@ -147,7 +150,7 @@ export default function Analytics() {
                 : `${Math.abs(headline.days_to_go)} days ago`
           }
         >
-          Dashboard for
+          Figures for
         </PageTitle>
 
         <div className="w-40">

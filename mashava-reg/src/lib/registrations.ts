@@ -127,9 +127,15 @@ export function useRegister(slug: string) {
 }
 
 export function useOrganiserRegister(eventId: number) {
+  const client = useQueryClient()
   return useMutation({
     mutationFn: (body: RegisterInput) =>
       api<Confirmation>(`/events/${eventId}/registrations/`, { method: 'POST', body }),
+    onSuccess: () =>
+      Promise.all([
+        client.invalidateQueries({ queryKey: ['registrations', eventId] }),
+        client.invalidateQueries({ queryKey: ['work'] }),
+      ]),
   })
 }
 

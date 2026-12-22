@@ -1,5 +1,7 @@
 /**
- * One event, and everything configured on it.
+ * An event's settings — everything configured on it. The day-to-day work lives
+ * on the event's home page (EventHome); this is where it is set up. The tab is
+ * in the address (?tab=team) so the home page can link straight to one.
  *
  * Tabs rather than one long form. Section 5 splits an event into distinct
  * concerns — what it is, who may come, what it costs, what it asks — and each
@@ -11,24 +13,8 @@
  * refuses either way; this stops them finding out the hard way.
  */
 
-import { useState } from 'react'
-import { Link, useParams } from 'react-router-dom'
-import {
-  BarChart3,
-  BookOpen,
-  CalendarClock,
-  CalendarDays,
-  ChevronLeft,
-  ClipboardList,
-  HelpCircle,
-  IdCard,
-  Package,
-  ScanLine,
-  Tag,
-  UserCheck,
-  Users,
-  Wallet,
-} from 'lucide-react'
+import { Link, useParams, useSearchParams } from 'react-router-dom'
+import { CalendarDays, ChevronLeft, HelpCircle, Tag, Users, Wallet } from 'lucide-react'
 
 import { useEvent, useEventPermissions } from '../../lib/events'
 import { Notice, PageTitle, Pill, Skeleton, Tabs } from '../../components/ui'
@@ -46,7 +32,8 @@ export default function EventEditor() {
 
   const { data: event, isPending, isError, error } = useEvent(eventId)
   const { data: allowed } = useEventPermissions(eventId)
-  const [tab, setTab] = useState<TabKey>('details')
+  const [params, setParams] = useSearchParams()
+  const tab = (params.get('tab') ?? 'details') as TabKey
 
   if (isPending) {
     return (
@@ -73,6 +60,7 @@ export default function EventEditor() {
   }
 
   const can = (permission: string) => Boolean(allowed?.[permission])
+  const setTab = (next: TabKey) => setParams({ tab: next }, { replace: true })
 
   const options = [
     { value: 'details' as const, label: 'Details', icon: CalendarDays, show: true },
@@ -111,61 +99,11 @@ export default function EventEditor() {
 
   return (
     <div className="space-y-5">
-      <BackLink />
+      <BackLink eventId={event.id} name={event.name} />
 
       <div className="flex flex-wrap items-start justify-between gap-3">
-        <PageTitle subtitle={`${event.code}${event.venue ? ` · ${event.venue}` : ''}`}>
-          {event.name}
-        </PageTitle>
+        <PageTitle subtitle={`${event.name} · ${event.code}`}>Settings</PageTitle>
         <div className="flex flex-wrap items-center gap-2">
-          {can('reports.view') ? (
-            <Link to={`/manage/events/${event.id}/dashboard`} className="btn btn-secondary">
-              <BarChart3 size={16} aria-hidden />
-              Dashboard
-            </Link>
-          ) : null}
-          {can('registrations.view') ? (
-            <Link to={`/manage/events/${event.id}/registrations`} className="btn btn-secondary">
-              <ClipboardList size={16} aria-hidden />
-              {event.registration_count} registered
-            </Link>
-          ) : null}
-          {can('finance.view') ? (
-            <Link to={`/manage/events/${event.id}/books`} className="btn btn-secondary">
-              <BookOpen size={16} aria-hidden />
-              Books
-            </Link>
-          ) : null}
-          {can('checkin.scan') ? (
-            <Link to={`/manage/events/${event.id}/check-in`} className="btn btn-secondary">
-              <ScanLine size={16} aria-hidden />
-              Check-in
-            </Link>
-          ) : null}
-          {can('programme.view') ? (
-            <Link to={`/manage/events/${event.id}/programme`} className="btn btn-secondary">
-              <CalendarClock size={16} aria-hidden />
-              Programme
-            </Link>
-          ) : null}
-          {can('logistics.view') ? (
-            <Link to={`/manage/events/${event.id}/logistics`} className="btn btn-secondary">
-              <Package size={16} aria-hidden />
-              Logistics
-            </Link>
-          ) : null}
-          {can('checkin.view') ? (
-            <Link to={`/manage/events/${event.id}/attendance`} className="btn btn-secondary">
-              <UserCheck size={16} aria-hidden />
-              Attendance
-            </Link>
-          ) : null}
-          {can('registrations.view') ? (
-            <Link to={`/manage/events/${event.id}/badges`} className="btn btn-secondary">
-              <IdCard size={16} aria-hidden />
-              Badges
-            </Link>
-          ) : null}
           {event.is_active ? <Pill tone="good">Active</Pill> : <Pill tone="quiet">Archived</Pill>}
           {event.registration_state === 'open' ? (
             <Pill tone="good">Registration open</Pill>
@@ -200,14 +138,14 @@ export default function EventEditor() {
   )
 }
 
-function BackLink() {
+function BackLink({ eventId, name }: { eventId?: number; name?: string }) {
   return (
     <Link
-      to="/manage/events"
+      to={eventId ? `/manage/events/${eventId}` : '/manage/events'}
       className="inline-flex items-center gap-1 text-sm text-muted hover:text-ink"
     >
       <ChevronLeft size={16} aria-hidden />
-      All events
+      {name ?? 'All events'}
     </Link>
   )
 }

@@ -11,7 +11,7 @@
  */
 
 import { useEffect, useMemo, useState } from 'react'
-import { Link, useParams } from 'react-router-dom'
+import { Link, useParams, useSearchParams } from 'react-router-dom'
 import { ClipboardList, FileSpreadsheet, FileText, History, PencilLine, Search, X } from 'lucide-react'
 
 import { ApiError, download } from '../../lib/api'
@@ -39,6 +39,7 @@ import {
   Skeleton,
   TextField,
 } from '../../components/ui'
+import { BackToEvent } from '../../components/Work'
 import { RegionScope } from '../../components/RegionScope'
 import StatusPills from '../../components/StatusPills'
 
@@ -51,9 +52,11 @@ export default function Registrations() {
   const { data: event } = useEvent(eventId)
   const { data: allowed } = useEventPermissions(eventId)
 
+  // The event home links here as ?payment_status=pending ("who still owes").
+  const [params] = useSearchParams()
   const [search, setSearch] = useState('')
   const [statusFilter, setStatusFilter] = useState('')
-  const [paymentFilter, setPaymentFilter] = useState('')
+  const [paymentFilter, setPaymentFilter] = useState(params.get('payment_status') ?? '')
   const [offset, setOffset] = useState(0)
   const [cancelling, setCancelling] = useState<OrganiserRegistration | null>(null)
   const [opened, setOpened] = useState<OrganiserRegistration | null>(null)
@@ -133,6 +136,7 @@ export default function Registrations() {
 
   return (
     <div className="space-y-5">
+      <BackToEvent eventId={eventId} name={event?.name} />
       <div className="flex flex-wrap items-start justify-between gap-3">
         <PageTitle
           dynamic={event?.name}
