@@ -13,7 +13,7 @@ from rest_framework import serializers
 from events.models import EventCategory
 from org.models import Assembly, Region
 
-from .models import Attendee, Contact, Registration, RegistrationFieldValue
+from .models import Attendee, Contact, Correction, Registration, RegistrationFieldValue
 
 
 # ------------------------------------------------------------------- write --
@@ -165,11 +165,20 @@ class StatusLookupSerializer(serializers.Serializer):
 
 
 class OrganiserRegistrationSerializer(RegistrationSerializer):
-    """The list an organiser works from — the same rows, plus who entered them."""
+    """
+    The list an organiser works from — the same rows, plus who entered them,
+    and the details a correction starts from.
+    """
 
     created_by_name = serializers.CharField(
         source="created_by.full_name", read_only=True, default=""
     )
+    gender = serializers.CharField(source="attendee.gender", read_only=True)
+    date_of_birth = serializers.DateField(source="attendee.date_of_birth", read_only=True)
+    attendee_phone = serializers.CharField(source="attendee.phone", read_only=True)
+    attendee_email = serializers.CharField(source="attendee.email", read_only=True)
+    contact_email = serializers.CharField(source="contact.email", read_only=True)
+    corrections = serializers.SerializerMethodField()
 
     class Meta(RegistrationSerializer.Meta):
         fields = RegistrationSerializer.Meta.fields + [
@@ -178,7 +187,50 @@ class OrganiserRegistrationSerializer(RegistrationSerializer):
             "created_by_name",
             "notes",
             "cancel_reason",
+            "gender",
+            "date_of_birth",
+            "attendee_phone",
+            "attendee_email",
+            "contact_email",
+            "region",
+            "assembly",
+            "corrections",
         ]
+        read_only_fields = fields
+
+    def get_corrections(self, registration):
+        # Annotated by the list view; a single registration counts its own.
+        count = getattr(registration, "correction_count", None)
+        return count if count is not None else registration.corrections.count()
+
+
+class CorrectionInSerializer(serializers.Serializer):
+    """A correction: any of these, and why."""
+
+    attendee_name = serializers.CharField(max_length=150, required=False)
+    gender = serializers.ChoiceField(
+        choices=Attendee.Gender.choices, required=False, allow_blank=True
+    )
+    date_of_birth = serializers.DateField(required=False, allow_null=True)
+    attendee_phone = serializers.CharField(max_length=40, required=False, allow_blank=True)
+    attendee_email = serializers.EmailField(max_length=254, required=False, allow_blank=True)
+    contact_name = serializers.CharField(max_length=150, required=False)
+    contact_email = serializers.EmailField(max_length=254, required=False, allow_blank=True)
+    region = serializers.PrimaryKeyRelatedField(
+        queryset=Region.objects.filter(is_active=True), required=False, allow_null=True
+    )
+    assembly = serializers.PrimaryKeyRelatedField(
+        queryset=Assembly.objects.filter(is_active=True), required=False, allow_null=True
+    )
+    reason = serializers.CharField(max_length=300)
+
+
+class CorrectionSerializer(serializers.ModelSerializer):
+    made_by_name = serializers.CharField(source="made_by.full_name", read_only=True, default="")
+
+    class Meta:
+        model = Correction
+        fields = ["field", "label", "before", "after", "reason", "made_by_name", "made_at"]
         read_only_fields = fields
 
 

@@ -9,7 +9,7 @@ answers appear inline so a T-shirt count does not require an export.
 from django.contrib import admin
 from django.utils.html import format_html
 
-from .models import Attendee, Contact, Registration, RegistrationFieldValue
+from .models import Attendee, Contact, Correction, Registration, RegistrationFieldValue
 
 
 class AttendeeInline(admin.TabularInline):
@@ -52,6 +52,28 @@ class RegistrationFieldValueInline(admin.TabularInline):
     readonly_fields = ["field_key"]
 
 
+class CorrectionInline(admin.TabularInline):
+    """The portal's correction history. Shown, not edited: it is the record."""
+
+    model = Correction
+    extra = 0
+    fields = ["made_at", "label", "before", "after", "reason", "made_by"]
+    readonly_fields = fields
+    can_delete = False
+
+    def has_add_permission(self, request, obj=None):
+        return False
+
+
+@admin.register(Correction)
+class CorrectionAdmin(admin.ModelAdmin):
+    list_display = ["made_at", "registration", "label", "before", "after", "made_by"]
+    list_filter = ["field"]
+    search_fields = ["registration__reference", "before", "after", "reason"]
+    date_hierarchy = "made_at"
+    autocomplete_fields = ["registration", "made_by"]
+
+
 @admin.register(Registration)
 class RegistrationAdmin(admin.ModelAdmin):
     list_display = [
@@ -74,7 +96,7 @@ class RegistrationAdmin(admin.ModelAdmin):
     ]
     date_hierarchy = "created_at"
     autocomplete_fields = ["event", "attendee", "contact", "category", "region", "assembly"]
-    inlines = [RegistrationFieldValueInline]
+    inlines = [RegistrationFieldValueInline, CorrectionInline]
 
     fieldsets = [
         (None, {"fields": ["reference", "event", "attendee", "contact", "category"]}),

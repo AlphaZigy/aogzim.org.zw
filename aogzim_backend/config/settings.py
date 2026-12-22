@@ -223,6 +223,8 @@ REST_FRAMEWORK = {
 # In production the SPA and the API share an origin, so this stays empty. It is
 # the Vite dev server (http://localhost:5173) that needs to be listed.
 CORS_ALLOWED_ORIGINS = env("CORS_ALLOWED_ORIGINS")
+# Downloads name their file; the browser may read that name across origins.
+CORS_EXPOSE_HEADERS = ["Content-Disposition"]
 
 
 # -------------------------------------------------------------- email ----

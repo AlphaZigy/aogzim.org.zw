@@ -18,6 +18,7 @@ import { ApiError } from '../../lib/api'
 import { money, usePublicEvent } from '../../lib/events'
 import { useStatusLookup, type RegistrationRow } from '../../lib/registrations'
 import { Button, Card, EmptyState, Notice, PageTitle, TextField } from '../../components/ui'
+import HowToPay from '../../components/HowToPay'
 import PayButton from '../../components/PayButton'
 import { GatePass } from '../../components/QrCode'
 import StatusPills from '../../components/StatusPills'
@@ -186,22 +187,7 @@ function PayOrAsk({
   if (!event) return null
 
   if (!event.online_payment_available) {
-    return (
-      <p className="text-sm text-muted">
-        Pay the organisers at your assembly or at the gate, quoting the
-        reference below.
-        {event.contact_phone ? (
-          <>
-            {' '}
-            To arrange it, contact{' '}
-            <a className="text-primary hover:underline" href={`tel:${event.contact_phone}`}>
-              {event.contact_phone}
-            </a>
-            .
-          </>
-        ) : null}
-      </p>
-    )
+    return <HowToPay event={event} references={rows.map((row) => row.reference)} />
   }
 
   return (

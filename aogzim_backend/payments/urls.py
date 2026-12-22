@@ -18,4 +18,5 @@ urlpatterns = [
     path("<str:reference>/", views.PaymentDetail.as_view(), name="detail"),
     path("<str:reference>/refresh/", views.RefreshPayment.as_view(), name="refresh"),
     path("<str:reference>/refund/", views.RefundPayment.as_view(), name="refund"),
+    path("<str:reference>/reject/", views.RejectPayment.as_view(), name="reject"),
 ]

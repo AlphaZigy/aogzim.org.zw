@@ -12,7 +12,7 @@ where payments should be changed.
 from django.contrib import admin
 from django.utils.html import format_html
 
-from .models import Payment, PaymentItem, PaymentTransaction
+from .models import Payment, PaymentItem, PaymentTransaction, ReceivingNumber
 
 
 class PaymentItemInline(admin.TabularInline):
@@ -35,13 +35,13 @@ class PaymentTransactionInline(admin.TabularInline):
 
 @admin.register(Payment)
 class PaymentAdmin(admin.ModelAdmin):
-    list_display = ["reference", "event", "contact", "method", "state", "amount", "covers", "created_at"]
+    list_display = ["reference", "receipt_no", "event", "contact", "method", "state", "amount", "covers", "created_at"]
     list_filter = ["event", "method", "status"]
-    search_fields = ["reference", "contact__full_name", "contact__phone"]
+    search_fields = ["reference", "receipt_no", "ecocash_txn", "contact__full_name", "contact__phone"]
     date_hierarchy = "created_at"
     autocomplete_fields = ["event", "contact"]
     inlines = [PaymentItemInline, PaymentTransactionInline]
-    readonly_fields = ["reference", "created_at", "updated_at", "paid_at"]
+    readonly_fields = ["reference", "receipt_no", "receipt_seq", "created_at", "updated_at", "paid_at"]
 
     @admin.display(description="Status")
     def state(self, payment):
@@ -55,6 +55,16 @@ class PaymentAdmin(admin.ModelAdmin):
     @admin.display(description="Registrations")
     def covers(self, payment):
         return payment.items.count()
+
+
+@admin.register(ReceivingNumber)
+class ReceivingNumberAdmin(admin.ModelAdmin):
+    """The EcoCash numbers, with their dates. Treasurers set these in the portal."""
+
+    list_display = ["number", "account_name", "event", "in_use_from", "set_by"]
+    list_filter = ["event"]
+    search_fields = ["number", "account_name"]
+    autocomplete_fields = ["event", "set_by"]
 
 
 @admin.register(PaymentTransaction)

@@ -14,4 +14,9 @@ app_name = "registrations"
 urlpatterns = [
     path("status/", views.StatusLookup.as_view(), name="status"),
     path("<str:reference>/cancel/", views.RegistrationCancel.as_view(), name="cancel"),
+    path(
+        "<str:reference>/corrections/",
+        views.RegistrationCorrections.as_view(),
+        name="corrections",
+    ),
 ]

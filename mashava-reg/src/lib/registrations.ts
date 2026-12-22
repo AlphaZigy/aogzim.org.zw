@@ -7,7 +7,7 @@
  * section 4.2 says the whole system exists to handle.
  */
 
-import { useMutation, useQuery } from '@tanstack/react-query'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { api, ApiError } from './api'
 
 /* ------------------------------------------------------------------ types -- */
@@ -74,7 +74,38 @@ export type OrganiserRegistration = RegistrationRow & {
   created_by_name: string
   notes: string
   cancel_reason: string
+  gender: '' | 'female' | 'male'
+  date_of_birth: string | null
+  attendee_phone: string
+  attendee_email: string
+  contact_email: string
+  region: number | null
+  assembly: number | null
+  /** How many times this person's details have been corrected. */
+  corrections: number
 }
+
+export type Correction = {
+  field: string
+  label: string
+  before: string
+  after: string
+  reason: string
+  made_by_name: string
+  made_at: string
+}
+
+export type CorrectionInput = Partial<{
+  attendee_name: string
+  gender: string
+  date_of_birth: string | null
+  attendee_phone: string
+  attendee_email: string
+  contact_name: string
+  contact_email: string
+  region: number | null
+  assembly: number | null
+}> & { reason: string }
 
 /* ------------------------------------------------------------------ hooks -- */
 
@@ -120,11 +151,16 @@ export type RegistrationQuery = {
   offset?: number
 }
 
-export function useEventRegistrations(eventId: number, query: RegistrationQuery) {
+export function registrationSearch(query: RegistrationQuery) {
   const search = new URLSearchParams()
   for (const [key, value] of Object.entries(query)) {
     if (value !== '' && value !== undefined) search.set(key, String(value))
   }
+  return search
+}
+
+export function useEventRegistrations(eventId: number, query: RegistrationQuery) {
+  const search = registrationSearch(query)
 
   return useQuery({
     queryKey: ['registrations', eventId, search.toString()],
@@ -143,6 +179,33 @@ export function useCancelRegistration() {
         method: 'POST',
         body: { reason },
       }),
+  })
+}
+
+/** Everything ever corrected on one registration, newest first. */
+export function useCorrections(reference: string | null) {
+  return useQuery({
+    queryKey: ['corrections', reference],
+    queryFn: () => api<Correction[]>(`/registrations/${reference}/corrections/`),
+    enabled: Boolean(reference),
+  })
+}
+
+export function useCorrect(reference: string) {
+  const client = useQueryClient()
+  return useMutation({
+    // The history and every list showing the name are out of date now.
+    onSuccess: () =>
+      Promise.all([
+        client.invalidateQueries({ queryKey: ['corrections', reference] }),
+        client.invalidateQueries({ queryKey: ['registrations'] }),
+        client.invalidateQueries({ queryKey: ['payments'] }),
+      ]),
+    mutationFn: (body: CorrectionInput) =>
+      api<{ registration: OrganiserRegistration; changed: number; detail: string }>(
+        `/registrations/${reference}/corrections/`,
+        { method: 'POST', body },
+      ),
   })
 }
 

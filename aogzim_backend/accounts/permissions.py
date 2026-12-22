@@ -40,7 +40,7 @@ CATALOGUE = [
     ("checkin.view", "See attendance", EVENTS, True),
     # --- payments and finance ----------------------------------------------
     ("payments.view", "View payments", FINANCE, True),
-    ("payments.record_cash", "Record cash payments", FINANCE, True),
+    ("payments.record_cash", "Record cash and EcoCash payments", FINANCE, True),
     ("payments.verify", "Verify and reconcile payments", FINANCE, True),
     ("payments.refund", "Refund payments", FINANCE, True),
     ("reports.view", "View reports and statistics", FINANCE, True),

@@ -53,9 +53,34 @@ urlpatterns = [
         name="registration-list",
     ),
     path(
+        "<int:event_id>/registrations/export/",
+        registration_views.RegistrationsExport.as_view(),
+        name="registration-export",
+    ),
+    path(
         "<int:event_id>/payments/",
         payment_views.EventPayments.as_view(),
         name="payment-list",
+    ),
+    path(
+        "<int:event_id>/payments/verify/",
+        payment_views.VerifyPayments.as_view(),
+        name="payment-verify",
+    ),
+    path(
+        "<int:event_id>/payments/export/",
+        payment_views.PaymentsExport.as_view(),
+        name="payment-export",
+    ),
+    path(
+        "<int:event_id>/payments/report/",
+        payment_views.TreasurerReport.as_view(),
+        name="treasurer-report",
+    ),
+    path(
+        "<int:event_id>/ecocash-numbers/",
+        payment_views.ReceivingNumbers.as_view(),
+        name="ecocash-numbers",
     ),
     path("<int:event_id>/categories/", views.CategoryList.as_view(), name="category-list"),
     path(

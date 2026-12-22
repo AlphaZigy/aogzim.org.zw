@@ -7,6 +7,12 @@ django-environ==0.12.0
 whitenoise==6.11.0
 Pillow==12.0.0
 
+# Downloads: the treasurer's report and printed lists on the church letterhead
+# (ReportLab), and spreadsheets (openpyxl). Both pure Python — nothing to
+# compile on shared hosting.
+reportlab==5.1.3
+openpyxl==3.1.5
+
 # WhatsApp invitations and the inbound webhook's signature check.
 twilio==9.11.0
 

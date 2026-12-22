@@ -12,13 +12,19 @@
 
 import { useEffect, useMemo, useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
-import { ClipboardList, Search, X } from 'lucide-react'
+import { ClipboardList, FileSpreadsheet, FileText, History, PencilLine, Search, X } from 'lucide-react'
 
-import { ApiError } from '../../lib/api'
+import { ApiError, download } from '../../lib/api'
+import { readableDateTime } from '../../lib/datetime'
 import { money, useEvent, useEventPermissions, useEvents } from '../../lib/events'
 import {
+  registrationSearch,
   useCancelRegistration,
+  useCorrect,
+  useCorrections,
   useEventRegistrations,
+  useRegions,
+  type CorrectionInput,
   type OrganiserRegistration,
 } from '../../lib/registrations'
 import {
@@ -29,6 +35,7 @@ import {
   Notice,
   PageTitle,
   SelectField,
+  Sheet,
   Skeleton,
   TextField,
 } from '../../components/ui'
@@ -49,8 +56,11 @@ export default function Registrations() {
   const [paymentFilter, setPaymentFilter] = useState('')
   const [offset, setOffset] = useState(0)
   const [cancelling, setCancelling] = useState<OrganiserRegistration | null>(null)
+  const [opened, setOpened] = useState<OrganiserRegistration | null>(null)
   const [reason, setReason] = useState('')
   const [problem, setProblem] = useState('')
+  const [saved, setSaved] = useState('')
+  const [downloading, setDownloading] = useState('')
 
   // Typing in the search box should not fire a request per keystroke over a
   // connection at a venue.
@@ -87,18 +97,74 @@ export default function Registrations() {
   }
 
   const canCancel = Boolean(allowed?.['registrations.cancel'])
+  const canCorrect = Boolean(allowed?.['registrations.update'])
+  const canExport = Boolean(allowed?.['reports.export'])
+
+  useEffect(() => {
+    if (!saved) return
+    const timer = window.setTimeout(() => setSaved(''), 7000)
+    return () => window.clearTimeout(timer)
+  }, [saved])
+
+  const save = async (kind: 'xlsx' | 'pdf') => {
+    setProblem('')
+    setDownloading(kind)
+    try {
+      const search = registrationSearch({
+        q: debounced,
+        status: statusFilter,
+        payment_status: paymentFilter,
+      })
+      search.set('as', kind)
+      await download(
+        `/events/${eventId}/registrations/export/?${search}`,
+        `${event?.code ?? 'event'}-registrations.${kind}`,
+      )
+      setSaved(
+        'Downloaded — the list as filtered here. The download is recorded in the audit log, ' +
+          'and the file carries its number.',
+      )
+    } catch (caught) {
+      setProblem(caught instanceof ApiError ? caught.message : 'Could not download it.')
+    } finally {
+      setDownloading('')
+    }
+  }
 
   return (
     <div className="space-y-5">
-      <PageTitle
-        dynamic={event?.name}
-        subtitle={data ? `${data.count} registration${data.count === 1 ? '' : 's'}` : undefined}
-      >
-        Registrations for
-      </PageTitle>
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <PageTitle
+          dynamic={event?.name}
+          subtitle={data ? `${data.count} registration${data.count === 1 ? '' : 's'}` : undefined}
+        >
+          Registrations for
+        </PageTitle>
+        {canExport ? (
+          <div className="flex flex-wrap gap-2">
+            <Button
+              variant="secondary"
+              icon={FileSpreadsheet}
+              busy={downloading === 'xlsx'}
+              onClick={() => save('xlsx')}
+            >
+              Spreadsheet
+            </Button>
+            <Button
+              variant="secondary"
+              icon={FileText}
+              busy={downloading === 'pdf'}
+              onClick={() => save('pdf')}
+            >
+              Printable list
+            </Button>
+          </div>
+        ) : null}
+      </div>
 
       <RegionScope eventId={eventId} what="Registrations" />
       {problem ? <Notice tone="error">{problem}</Notice> : null}
+      {saved ? <Notice tone="good">{saved}</Notice> : null}
 
       <Card>
         <div className="grid gap-4 sm:grid-cols-3">
@@ -165,7 +231,9 @@ export default function Registrations() {
                 key={row.reference}
                 row={row}
                 canCancel={canCancel}
+                canCorrect={canCorrect}
                 onCancel={() => setCancelling(row)}
+                onOpen={() => setOpened(row)}
               />
             ))}
           </div>
@@ -181,7 +249,7 @@ export default function Registrations() {
                     <th>Contact</th>
                     <th>Status</th>
                     <th className="text-right">Amount</th>
-                    {canCancel ? <th aria-label="Actions" /> : null}
+                    <th aria-label="Actions" />
                   </tr>
                 </thead>
                 <tbody>
@@ -190,9 +258,12 @@ export default function Registrations() {
                       <td className="font-mono text-[0.8125rem]">{row.reference}</td>
                       <td>
                         <p className="font-medium">{row.attendee_name}</p>
-                        {row.assembly_name ? (
-                          <p className="text-[0.8125rem] text-muted">{row.assembly_name}</p>
-                        ) : null}
+                        <p className="text-[0.8125rem] text-muted">
+                          {row.assembly_name}
+                          {row.corrections ? (
+                            <CorrectedNote count={row.corrections} spaced={Boolean(row.assembly_name)} />
+                          ) : null}
+                        </p>
                       </td>
                       <td className="text-muted">{row.category_name}</td>
                       <td>
@@ -207,19 +278,24 @@ export default function Registrations() {
                           ? '—'
                           : money(row.amount, row.currency)}
                       </td>
-                      {canCancel ? (
-                        <td className="text-right">
-                          {row.status !== 'cancelled' ? (
-                            <button
-                              type="button"
-                              onClick={() => setCancelling(row)}
-                              className="btn btn-quiet px-2 py-1 text-sm"
-                            >
-                              Cancel
-                            </button>
-                          ) : null}
-                        </td>
-                      ) : null}
+                      <td className="whitespace-nowrap text-right">
+                        <button
+                          type="button"
+                          onClick={() => setOpened(row)}
+                          className="btn btn-quiet px-2 py-1 text-sm"
+                        >
+                          {canCorrect ? 'Correct' : 'History'}
+                        </button>
+                        {canCancel && row.status !== 'cancelled' ? (
+                          <button
+                            type="button"
+                            onClick={() => setCancelling(row)}
+                            className="btn btn-quiet px-2 py-1 text-sm"
+                          >
+                            Cancel
+                          </button>
+                        ) : null}
+                      </td>
                     </tr>
                   ))}
                 </tbody>
@@ -253,6 +329,18 @@ export default function Registrations() {
         </>
       )}
 
+      <CorrectSheet
+        key={opened?.reference ?? 'none'}
+        row={opened}
+        canCorrect={canCorrect}
+        onClose={() => setOpened(null)}
+        onSaved={async (text) => {
+          setOpened(null)
+          setSaved(text)
+          await refetch()
+        }}
+      />
+
       <ConfirmSheet
         open={cancelling !== null}
         onClose={() => setCancelling(null)}
@@ -279,14 +367,28 @@ export default function Registrations() {
   )
 }
 
+function CorrectedNote({ count, spaced }: { count: number; spaced: boolean }) {
+  return (
+    <span className="whitespace-nowrap">
+      {spaced ? ' · ' : ''}
+      <History size={12} className="mb-0.5 inline" aria-hidden /> corrected
+      {count > 1 ? ` ${count}×` : ''}
+    </span>
+  )
+}
+
 function RowCard({
   row,
   canCancel,
+  canCorrect,
   onCancel,
+  onOpen,
 }: {
   row: OrganiserRegistration
   canCancel: boolean
+  canCorrect: boolean
   onCancel: () => void
+  onOpen: () => void
 }) {
   return (
     <Card padded={false} className="p-4">
@@ -296,6 +398,7 @@ function RowCard({
           <p className="mt-0.5 text-[0.8125rem] text-muted">
             {row.category_name}
             {row.assembly_name ? ` · ${row.assembly_name}` : ''}
+            {row.corrections ? <CorrectedNote count={row.corrections} spaced /> : null}
           </p>
         </div>
         <StatusPills row={row} />
@@ -307,10 +410,18 @@ function RowCard({
 
       <div className="mt-3 flex flex-wrap items-center justify-between gap-3 border-t border-line pt-3">
         <span className="font-mono text-[0.8125rem]">{row.reference}</span>
-        <div className="flex items-center gap-3">
-          <span className="text-sm font-semibold text-primary">
+        <div className="flex items-center gap-1">
+          <span className="mr-2 text-sm font-semibold text-primary">
             {row.payment_status === 'not_required' ? 'Free' : money(row.amount, row.currency)}
           </span>
+          <button
+            type="button"
+            onClick={onOpen}
+            className="btn btn-quiet px-2 py-1"
+            aria-label={`${canCorrect ? 'Correct' : 'History of'} ${row.attendee_name}`}
+          >
+            {canCorrect ? <PencilLine size={16} /> : <History size={16} />}
+          </button>
           {canCancel && row.status !== 'cancelled' ? (
             <button
               type="button"
@@ -324,6 +435,233 @@ function RowCard({
         </div>
       </div>
     </Card>
+  )
+}
+
+/**
+ * Correcting somebody's details, with the history underneath.
+ *
+ * Only what differs is sent, and a reason is required: the old value is kept
+ * for good, with the name of whoever changed it. The category and the price
+ * are not here — those are money, not spelling.
+ */
+function CorrectSheet({
+  row,
+  canCorrect,
+  onClose,
+  onSaved,
+}: {
+  row: OrganiserRegistration | null
+  canCorrect: boolean
+  onClose: () => void
+  onSaved: (text: string) => void | Promise<void>
+}) {
+  const { data: regions } = useRegions()
+  const history = useCorrections(row?.reference ?? null)
+  const correct = useCorrect(row?.reference ?? '')
+
+  const start = {
+    attendee_name: row?.attendee_name ?? '',
+    gender: row?.gender ?? '',
+    date_of_birth: row?.date_of_birth ?? '',
+    attendee_phone: row?.attendee_phone ?? '',
+    attendee_email: row?.attendee_email ?? '',
+    contact_name: row?.contact_name ?? '',
+    contact_email: row?.contact_email ?? '',
+    region: row?.region ? String(row.region) : '',
+    assembly: row?.assembly ? String(row.assembly) : '',
+  }
+  const [form, setForm] = useState(start)
+  const [reason, setReason] = useState('')
+  const [errors, setErrors] = useState<Record<string, string>>({})
+  const [problem, setProblem] = useState('')
+
+  const set = (key: keyof typeof start) => (value: string) =>
+    setForm((current) => ({
+      ...current,
+      [key]: value,
+      // A new region empties an assembly that is not in it.
+      ...(key === 'region' ? { assembly: '' } : {}),
+    }))
+
+  const assemblies = regions?.find((r) => String(r.id) === form.region)?.assemblies ?? []
+  const changed = (Object.keys(start) as Array<keyof typeof start>).filter(
+    (key) => form[key] !== start[key],
+  )
+
+  const submit = async () => {
+    setErrors({})
+    setProblem('')
+    if (!reason.trim()) {
+      setErrors({ reason: 'Say why — the reason stays with the correction.' })
+      return
+    }
+    const body: CorrectionInput = { reason }
+    for (const key of changed) {
+      const value = form[key]
+      if (key === 'region' || key === 'assembly') body[key] = value ? Number(value) : null
+      else if (key === 'date_of_birth') body.date_of_birth = value || null
+      else body[key] = value
+    }
+    try {
+      const result = await correct.mutateAsync(body)
+      await onSaved(
+        `${result.registration.attendee_name}: ${result.detail}`,
+      )
+    } catch (caught) {
+      if (caught instanceof ApiError) {
+        setErrors(caught.fieldErrors)
+        setProblem(caught.message)
+      } else setProblem('Could not save the correction.')
+    }
+  }
+
+  return (
+    <Sheet
+      open={row !== null}
+      onClose={onClose}
+      title={canCorrect ? `Correct ${row?.attendee_name ?? ''}` : (row?.attendee_name ?? '')}
+      footer={
+        canCorrect ? (
+          <>
+            <Button variant="secondary" onClick={onClose}>
+              Cancel
+            </Button>
+            <Button onClick={submit} busy={correct.isPending} disabled={changed.length === 0}>
+              Save {changed.length ? `${changed.length} change${changed.length === 1 ? '' : 's'}` : ''}
+            </Button>
+          </>
+        ) : (
+          <Button variant="secondary" onClick={onClose}>
+            Close
+          </Button>
+        )
+      }
+    >
+      <div className="space-y-4">
+        {problem ? <Notice tone="error">{problem}</Notice> : null}
+        <p className="text-[0.8125rem] text-muted">
+          <span className="font-mono">{row?.reference}</span> · {row?.category_name}
+          {row?.created_by_name ? ` · entered by ${row.created_by_name}` : ' · self-registered'}
+        </p>
+
+        {canCorrect ? (
+          <>
+            <TextField
+              label="Name"
+              value={form.attendee_name}
+              error={errors.attendee_name}
+              onChange={(e) => set('attendee_name')(e.target.value)}
+            />
+            <div className="grid gap-4 sm:grid-cols-2">
+              <SelectField
+                label="Gender"
+                value={form.gender}
+                error={errors.gender}
+                onChange={(e) => set('gender')(e.target.value)}
+              >
+                <option value="">Not given</option>
+                <option value="female">Female</option>
+                <option value="male">Male</option>
+              </SelectField>
+              <TextField
+                label="Date of birth"
+                type="date"
+                value={form.date_of_birth}
+                error={errors.date_of_birth}
+                onChange={(e) => set('date_of_birth')(e.target.value)}
+              />
+              <TextField
+                label="Their own phone"
+                type="tel"
+                value={form.attendee_phone}
+                error={errors.attendee_phone}
+                onChange={(e) => set('attendee_phone')(e.target.value)}
+              />
+              <TextField
+                label="Their own email"
+                type="email"
+                value={form.attendee_email}
+                error={errors.attendee_email}
+                onChange={(e) => set('attendee_email')(e.target.value)}
+              />
+              <SelectField
+                label="Region"
+                value={form.region}
+                error={errors.region}
+                onChange={(e) => set('region')(e.target.value)}
+              >
+                <option value="">Not given</option>
+                {regions?.map((region) => (
+                  <option key={region.id} value={region.id}>
+                    {region.name}
+                  </option>
+                ))}
+              </SelectField>
+              <SelectField
+                label="Assembly"
+                value={form.assembly}
+                error={errors.assembly}
+                onChange={(e) => set('assembly')(e.target.value)}
+              >
+                <option value="">Not given</option>
+                {assemblies.map((assembly) => (
+                  <option key={assembly.id} value={assembly.id}>
+                    {assembly.name}
+                  </option>
+                ))}
+              </SelectField>
+              <TextField
+                label="Contact's name"
+                hint={`Registered under ${row?.contact_phone ?? ''}`}
+                value={form.contact_name}
+                error={errors.contact_name}
+                onChange={(e) => set('contact_name')(e.target.value)}
+              />
+              <TextField
+                label="Contact's email"
+                type="email"
+                value={form.contact_email}
+                error={errors.contact_email}
+                onChange={(e) => set('contact_email')(e.target.value)}
+              />
+            </div>
+            <TextField
+              label="Why"
+              hint="Required. Kept with the correction, with your name."
+              value={reason}
+              error={errors.reason}
+              onChange={(e) => setReason(e.target.value)}
+            />
+          </>
+        ) : null}
+
+        <div>
+          <p className="field-label mb-2">Corrections</p>
+          {history.isPending ? (
+            <Skeleton className="h-16" />
+          ) : history.data?.length ? (
+            <ul className="divide-y divide-line rounded-lg border border-line">
+              {history.data.map((entry, index) => (
+                <li key={index} className="p-3 text-sm">
+                  <p>
+                    <strong>{entry.label}:</strong>{' '}
+                    <span className="text-muted line-through">{entry.before || '(empty)'}</span>{' '}
+                    → {entry.after || '(empty)'}
+                  </p>
+                  <p className="text-[0.8125rem] text-muted">
+                    {entry.made_by_name || 'Someone'}, {readableDateTime(entry.made_at)} —{' '}
+                    {entry.reason}
+                  </p>
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <p className="text-sm text-muted">Nothing has been corrected.</p>
+          )}
+        </div>
+      </div>
+    </Sheet>
   )
 }
 

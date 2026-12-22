@@ -286,6 +286,39 @@ class Registration(Submission):
         }
 
 
+class Correction(models.Model):
+    """
+    One change to somebody's details, kept for good.
+
+    A misspelt name is corrected, not quietly overwritten: the list a
+    treasurer reconciles against last week must still explain itself. Each
+    row says what the field was, what it became, who changed it, when and why.
+    Rows are only ever added.
+    """
+
+    registration = models.ForeignKey(
+        Registration, on_delete=models.CASCADE, related_name="corrections"
+    )
+    field = models.CharField(max_length=40)
+    label = models.CharField(max_length=80)
+    before = models.CharField(max_length=300, blank=True)
+    after = models.CharField(max_length=300, blank=True)
+    reason = models.CharField(max_length=300)
+    made_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        related_name="corrections_made",
+    )
+    made_at = models.DateTimeField(default=timezone.now, db_index=True)
+
+    class Meta:
+        ordering = ["-made_at", "-id"]
+
+    def __str__(self):
+        return f"{self.registration.reference} {self.label}: {self.before!r} -> {self.after!r}"
+
+
 def possible_duplicates(event, full_name, phone):
     """
     Registrations that look like this one already exists.

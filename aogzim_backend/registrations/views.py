@@ -12,7 +12,7 @@ need no account — so both carry a honeypot, an IP rate limit, and a record of
 the caller's address for after-the-fact triage.
 """
 
-from django.db.models import Q
+from django.db.models import Count, Q
 from django.shortcuts import get_object_or_404
 from rest_framework import status
 from rest_framework.response import Response
@@ -26,12 +26,41 @@ from events.models import Event
 from .models import Registration
 from .serializers import (
     ContactSerializer,
+    CorrectionInSerializer,
+    CorrectionSerializer,
     OrganiserRegistrationSerializer,
     RegisterSerializer,
     RegistrationSerializer,
     StatusLookupSerializer,
 )
 from .services import DuplicateWarning, RegistrationRefused, register
+
+
+def filter_registrations(registrations, params):
+    """The list's filters, shared by the screen and its downloads."""
+    if value := params.get("status"):
+        registrations = registrations.filter(status=value)
+    if value := params.get("payment_status"):
+        registrations = registrations.filter(payment_status=value)
+    if value := params.get("category"):
+        registrations = registrations.filter(category_id=value)
+    if value := params.get("region"):
+        registrations = registrations.filter(region_id=value)
+
+    if search := (params.get("q") or "").strip():
+        # Reference, attendee, contact, and either phone — the four things
+        # someone at a desk actually has to hand.
+        from common.phone import try_normalise
+
+        number = try_normalise(search)
+        registrations = registrations.filter(
+            Q(reference__icontains=search)
+            | Q(attendee__full_name__icontains=search)
+            | Q(contact__full_name__icontains=search)
+            | Q(contact__phone=number)
+            | Q(attendee__phone=number)
+        )
+    return registrations
 
 
 def _confirmation(contact, registrations, event):
@@ -173,29 +202,8 @@ class EventRegistrations(APIView):
         if region is not None:
             registrations = registrations.filter(region_id=region)
 
-        if value := request.query_params.get("status"):
-            registrations = registrations.filter(status=value)
-        if value := request.query_params.get("payment_status"):
-            registrations = registrations.filter(payment_status=value)
-        if value := request.query_params.get("category"):
-            registrations = registrations.filter(category_id=value)
-        if value := request.query_params.get("region"):
-            registrations = registrations.filter(region_id=value)
-
-        if search := (request.query_params.get("q") or "").strip():
-            # Reference, attendee, contact, and either phone — the four things
-            # someone at a desk actually has to hand.
-            from common.phone import try_normalise
-
-            number = try_normalise(search)
-            registrations = registrations.filter(
-                Q(reference__icontains=search)
-                | Q(attendee__full_name__icontains=search)
-                | Q(contact__full_name__icontains=search)
-                | Q(contact__phone=number)
-                | Q(attendee__phone=number)
-            )
-
+        registrations = filter_registrations(registrations, request.query_params)
+        registrations = registrations.annotate(correction_count=Count("corrections"))
         registrations = registrations.order_by("-created_at")
 
         # Paginated, because section 11.5 expects tens of thousands of these.
@@ -270,6 +278,163 @@ class EventRegistrations(APIView):
             event=event,
         )
         return Response(_confirmation(contact, registrations, event), status=status.HTTP_201_CREATED)
+
+
+class RegistrationCorrections(APIView):
+    """
+    A registration's correction history, and correcting it.
+
+        GET  /registrations/<ref>/corrections/   every change, newest first
+        POST /registrations/<ref>/corrections/   {field: value, ..., reason}
+    """
+
+    permission_classes = [
+        method_permissions(GET="registrations.view", POST="registrations.update")
+    ]
+
+    def get_registration(self):
+        if not hasattr(self, "_registration"):
+            self._registration = get_object_or_404(
+                Registration.objects.select_related(
+                    "event", "attendee", "contact", "region", "assembly"
+                ),
+                reference=self.kwargs["reference"],
+            )
+        return self._registration
+
+    def get_event(self):
+        return self.get_registration().event
+
+    def _outside(self, request):
+        region = region_limit(request.user, self.get_event())
+        return region is not None and self.get_registration().region_id != region, region
+
+    def get(self, request, reference):
+        outside, _region = self._outside(request)
+        if outside:
+            return Response(status=status.HTTP_404_NOT_FOUND)
+        rows = self.get_registration().corrections.select_related("made_by")
+        return Response(CorrectionSerializer(rows, many=True).data)
+
+    def post(self, request, reference):
+        from .corrections import CorrectionRefused, correct
+
+        outside, region = self._outside(request)
+        if outside:
+            return Response(status=status.HTTP_404_NOT_FOUND)
+        registration = self.get_registration()
+
+        form = CorrectionInSerializer(data=request.data)
+        form.is_valid(raise_exception=True)
+        changes = {k: v for k, v in form.validated_data.items() if k != "reason"}
+        try:
+            rows = correct(
+                registration,
+                changes,
+                user=request.user,
+                reason=form.validated_data["reason"],
+                region_locked=region is not None,
+            )
+        except CorrectionRefused as error:
+            body = {"detail": error.message}
+            if error.field:
+                body[error.field] = [error.message]
+            return Response(body, status=status.HTTP_400_BAD_REQUEST)
+
+        if rows:
+            record(
+                "registrations.correct",
+                f"{request.user.get_full_name()} corrected {registration.reference}: "
+                + "; ".join(f"{r.label} {r.before or '(empty)'} → {r.after or '(empty)'}"
+                            for r in rows)
+                + f". Reason: {rows[0].reason}",
+                request=request,
+                event=registration.event,
+                target=registration,
+                changes={r.field: [r.before, r.after] for r in rows} | {"reason": rows[0].reason},
+            )
+
+        registration = (
+            Registration.objects.select_related(
+                "attendee", "contact", "category", "region", "assembly", "created_by", "event"
+            )
+            .prefetch_related("field_values")
+            .get(pk=registration.pk)
+        )
+        return Response(
+            {
+                "registration": OrganiserRegistrationSerializer(registration).data,
+                "changed": len(rows),
+                "detail": "Nothing was different, so nothing changed." if not rows
+                else f"Corrected {len(rows)} detail(s). The change is on record.",
+            }
+        )
+
+
+class RegistrationsExport(APIView):
+    """
+    The registrations list to take away: a spreadsheet, or a printable PDF on
+    the letterhead. The same filters and the same region limit as the screen.
+    """
+
+    permission_classes = [EventPermission]
+    required_permission = "reports.export"
+
+    def get_event(self):
+        if not hasattr(self, "_event"):
+            self._event = get_object_or_404(Event, pk=self.kwargs["event_id"])
+        return self._event
+
+    def get(self, request, event_id):
+        from common import documents
+
+        from .exports import registrations_pdf, registrations_spreadsheet
+
+        event = self.get_event()
+        fmt = request.query_params.get("as", "xlsx")
+        if fmt not in {"xlsx", "pdf"}:
+            return Response({"detail": "Choose xlsx or pdf."}, status=status.HTTP_400_BAD_REQUEST)
+
+        registrations = Registration.objects.filter(event=event).select_related(
+            "attendee", "contact", "category", "region", "assembly", "created_by"
+        ).prefetch_related("field_values")
+        region = region_limit(request.user, event)
+        if region is not None:
+            registrations = registrations.filter(region_id=region)
+        registrations = filter_registrations(registrations, request.query_params)
+        registrations = list(
+            registrations.annotate(correction_count=Count("corrections")).order_by(
+                "region__name", "attendee__full_name"
+            )
+        )
+
+        filters = {k: v for k, v in request.query_params.items() if v and k != "as"}
+        try:
+            entry = documents.record_download(
+                action="reports.export",
+                summary=(
+                    f"{request.user.get_full_name()} downloaded the registrations list for "
+                    f"{event.name} as {fmt.upper()} — {len(registrations)} people"
+                    + (" from their region" if region is not None else "")
+                    + "."
+                ),
+                request=request,
+                event=event,
+                changes={"document": f"registrations.{fmt}", "rows": len(registrations),
+                         "filters": filters, "region": region},
+            )
+        except documents.NotRecorded:
+            return documents.refused_unrecorded()
+
+        reference = documents.reference_for(event, "REG", entry)
+        build = registrations_pdf if fmt == "pdf" else registrations_spreadsheet
+        content = build(
+            registrations, event=event, entry=entry, user=request.user, reference=reference,
+            filters=filters,
+        )
+        return documents.respond(
+            content, f"{event.code or 'event'}-registrations-{entry.seq}.{fmt}", fmt
+        )
 
 
 class RegistrationCancel(APIView):

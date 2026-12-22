@@ -185,6 +185,49 @@ export async function api<T>(path: string, options: Options = {}): Promise<T> {
   return payload as T
 }
 
+/**
+ * Downloads a document the API makes — a PDF or a spreadsheet — and hands it
+ * to the browser to save.
+ *
+ * A plain link would not carry the bearer token, so this fetches with it and
+ * saves the result. The server records every download in the audit log before
+ * making it, and names the file after that entry; the name is kept.
+ */
+export async function download(path: string, fallbackName: string): Promise<string> {
+  const headers: Record<string, string> = {}
+  if (token) headers.Authorization = `Bearer ${token}`
+
+  let response: Response
+  try {
+    response = await fetch(`${BASE}${path}`, { headers })
+  } catch {
+    reportNetworkFailure()
+    throw new ApiError('Could not reach the server. Check your connection.', 0)
+  }
+  reportReachable()
+
+  if (!response.ok) {
+    const text = await response.text()
+    const payload: unknown = text ? safeParse(text) : null
+    if (response.status === 401 && onSignedOut) onSignedOut()
+    throw new ApiError(readMessage(payload, response.status), response.status, {}, payload)
+  }
+
+  const disposition = response.headers.get('Content-Disposition') ?? ''
+  const name = /filename="([^"]+)"/.exec(disposition)?.[1] ?? fallbackName
+  const blob = await response.blob()
+  const url = URL.createObjectURL(blob)
+  const link = document.createElement('a')
+  link.href = url
+  link.download = name
+  document.body.appendChild(link)
+  link.click()
+  link.remove()
+  // Long enough for the browser to start the save; then let the memory go.
+  window.setTimeout(() => URL.revokeObjectURL(url), 30_000)
+  return name
+}
+
 function safeParse(text: string): unknown {
   try {
     return JSON.parse(text)

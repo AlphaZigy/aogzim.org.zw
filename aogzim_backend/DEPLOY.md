@@ -61,7 +61,9 @@ first install or for when something goes wrong.
    `mashava-reg/`, then the contents of `dist/` to `/home/aogzimorg/events`,
    replacing the old files. Keep the `.htaccess` that is already there.
 
-5. **Check** — section 7, then sign in to the portal and open one event.
+5. **Check** — section 7, then sign in to the portal and open one event. After
+   a release that touches money, also download the treasurer's report for one
+   event and open it (section 6d).
 
 If a new setting appears in `.env.production.example`, copy it into the
 server's `.env` before step 3. Settings left out fall back to their defaults.
@@ -370,6 +372,39 @@ python manage.py verify_audit --seal 1234:9f2c...
 
 If either ever reports a break: do not repair it. Keep the database as it is,
 keep the seal emails, and tell the events team.
+
+## 6d. Money: EcoCash, receipts and the treasurer's report
+
+There is no payment gateway. Members pay their organiser in cash, or send
+EcoCash to the church's number; organisers record both in the portal under
+**Payments → Record a payment**.
+
+- **The EcoCash number** is set by a treasurer on the Payments page — for one
+  event by its treasurer, for the whole church by the overall treasurer. It is
+  never edited: a new number takes over from its date, and every payment keeps
+  the number it was sent to. Until a number is set, EcoCash cannot be
+  captured, and members are not shown one. **Set it before registration
+  opens.**
+- **EcoCash** is captured with the transaction ID from the payer's message.
+  One ID pays once. It counts only when a treasurer — not whoever captured it
+  — finds it on the EcoCash statement and ticks it under **To check**.
+  "Not on statement" sends it back with a reason.
+- **Cash** confirms the member at once and gives a receipt number
+  (`EVENTCODE-R0001`, counting up per event). The organiser then hands the
+  cash to the treasurer, who ticks it under **To check**, so cash still held
+  by an organiser is always visible.
+- **Downloads** — the registrations list (spreadsheet or printable PDF), the
+  payments spreadsheet, and the **treasurer's report** (PDF on the church
+  letterhead, signed and filed). Each is recorded in the audit log before it
+  is made and carries that entry's number in its reference; if the log cannot
+  be written, the download is refused.
+- **Corrections** to names and details keep the old value, who changed it,
+  when and why, on the registration and in the audit log. The category and
+  price cannot be "corrected".
+
+The release that introduced this adds two Python packages (ReportLab and
+openpyxl — `pip install -r requirements.txt` covers them) and a migration
+that numbers every payment already paid, in the order it was paid.
 
 ## 7. Check it
 

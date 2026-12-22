@@ -168,6 +168,8 @@ export type PublicEventDetail = PublicEvent & {
   contact_email: string
   /** The team has published the programme; fetch it for the page. */
   programme_published: boolean
+  /** Where to send EcoCash today, or null when no number is set or it is free. */
+  ecocash: { number: string; account_name: string } | null
 }
 
 /* ------------------------------------------------------------------- keys -- */

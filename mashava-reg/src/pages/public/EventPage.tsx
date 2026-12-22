@@ -15,6 +15,7 @@ import { dateRange, money, usePublicEvent } from '../../lib/events'
 import { formatDay, usePublicProgramme, type Session } from '../../lib/operations'
 import { Card, Notice, PageTitle, Pill, Skeleton } from '../../components/ui'
 import PublicShell from '../../components/PublicShell'
+import HowToPay from '../../components/HowToPay'
 
 export default function EventPage() {
   const { slug = '' } = useParams()
@@ -88,6 +89,18 @@ export default function EventPage() {
               </p>
             ) : null}
           </Card>
+
+          {event.payment_required && !event.online_payment_available ? (
+            <Card>
+              <p className="section-title">How to pay</p>
+              <p className="mt-1 text-[0.8125rem] text-muted">
+                Register first — you get a reference to quote when you pay.
+              </p>
+              <div className="mt-3">
+                <HowToPay event={{ ecocash: event.ecocash, contact_phone: '' }} />
+              </div>
+            </Card>
+          ) : null}
 
           {event.contact_phone || event.contact_email ? (
             <Card>

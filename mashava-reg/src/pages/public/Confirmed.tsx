@@ -17,6 +17,7 @@ import { Check, Copy, Search } from 'lucide-react'
 import { dateRange, money, type PublicEventDetail } from '../../lib/events'
 import type { Confirmation } from '../../lib/registrations'
 import { Card, Notice, PageTitle } from '../../components/ui'
+import HowToPay from '../../components/HowToPay'
 import PayButton from '../../components/PayButton'
 import { GatePass } from '../../components/QrCode'
 import StatusPills from '../../components/StatusPills'
@@ -144,23 +145,10 @@ export default function Confirmed({
             </>
           ) : (
             <div className="mt-4 border-t border-line pt-4">
-              <p className="text-sm text-muted">
-                Pay the organisers at your assembly or at the gate, quoting the
-                reference above.
-                {event.contact_phone ? (
-                  <>
-                    {' '}
-                    To arrange it, contact{' '}
-                    <a
-                      className="text-primary hover:underline"
-                      href={`tel:${event.contact_phone}`}
-                    >
-                      {event.contact_phone}
-                    </a>
-                    .
-                  </>
-                ) : null}
-              </p>
+              <HowToPay
+                event={event}
+                references={confirmation.registrations.map((row) => row.reference)}
+              />
             </div>
           )}
         </Card>

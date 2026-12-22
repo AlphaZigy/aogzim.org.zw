@@ -37,21 +37,53 @@ from registrations.models import Registration
 
 from . import paynow
 from .models import Payment
+from .models import ReceivingNumber
 from .serializers import (
     CashSerializer,
     PaymentSerializer,
+    ReceivingNumberSerializer,
     ReferencesSerializer,
     TransactionSerializer,
+    VerifySerializer,
 )
 from .services import (
     PaymentRefused,
     record_callback,
     record_cash,
+    record_ecocash,
     refresh,
+    reject,
     start_online_payment,
+    verify,
 )
 
 logger = logging.getLogger(__name__)
+
+
+def filter_payments(payments, params):
+    """The list's filters, shared by the screen and its download."""
+    if value := params.get("status"):
+        payments = payments.filter(status=value)
+    if value := params.get("method"):
+        payments = payments.filter(method=value)
+    if params.get("waiting"):
+        payments = payments.filter(
+            Q(method=Payment.Method.ECOCASH, status=Payment.Status.PENDING)
+            | Q(method=Payment.Method.CASH, status=Payment.Status.PAID, verified_at__isnull=True)
+        )
+    if value := params.get("recorded_by"):
+        payments = payments.filter(recorded_by_id=value)
+    if search := (params.get("q") or "").strip():
+        from common.phone import try_normalise
+
+        payments = payments.filter(
+            Q(reference__icontains=search)
+            | Q(receipt_no__icontains=search)
+            | Q(ecocash_txn__icontains=search)
+            | Q(contact__full_name__icontains=search)
+            | Q(contact__phone=try_normalise(search))
+        )
+    return payments
 
 
 def _registrations_for(references, phone):
@@ -250,16 +282,21 @@ class EventPayments(APIView):
 
         if value := request.query_params.get("status"):
             payments = payments.filter(status=value)
-        if value := request.query_params.get("method"):
-            payments = payments.filter(method=value)
-        if search := (request.query_params.get("q") or "").strip():
-            from common.phone import try_normalise
+        payments = filter_payments(payments, request.query_params)
 
-            payments = payments.filter(
-                Q(reference__icontains=search)
-                | Q(contact__full_name__icontains=search)
-                | Q(contact__phone=try_normalise(search))
-            )
+        # What is waiting for the treasurer, across this person's whole view,
+        # whatever the filters: the number on the "to check" tab.
+        scope = Payment.objects.filter(event=event)
+        if region is not None:
+            scope = scope.filter(items__registration__region_id=region).distinct()
+        waiting = {
+            "ecocash": scope.filter(
+                method=Payment.Method.ECOCASH, status=Payment.Status.PENDING
+            ).count(),
+            "cash": scope.filter(
+                method=Payment.Method.CASH, status=Payment.Status.PAID, verified_at__isnull=True
+            ).count(),
+        }
 
         payments = payments.order_by("-created_at")
 
@@ -270,8 +307,13 @@ class EventPayments(APIView):
             limit, offset = 50, 0
 
         total = payments.count()
+        # What has been received for the event — over this person's whole
+        # view, not the page or the filter, so the figure at the top does not
+        # change when somebody switches tabs.
         settled = (
-            payments.filter(status=Payment.Status.PAID).aggregate(total=Sum("amount"))["total"]
+            Payment.objects.filter(
+                pk__in=scope.filter(status=Payment.Status.PAID).values("pk")
+            ).aggregate(total=Sum("amount"))["total"]
             or 0
         )
         collected = as_amount(settled)
@@ -283,6 +325,7 @@ class EventPayments(APIView):
                 "offset": offset,
                 "collected": collected,
                 "currency": event.currency,
+                "waiting": waiting,
                 "results": PaymentSerializer(payments[offset : offset + limit], many=True).data,
             }
         )
@@ -326,30 +369,299 @@ class EventPayments(APIView):
                 status=http.HTTP_400_BAD_REQUEST,
             )
 
+        data = form.validated_data
         try:
-            payment = record_cash(
-                event=event,
-                contact=registrations[0].contact,
-                registrations=registrations,
-                organiser=request.user,
-                note=form.validated_data["note"],
-                request=request,
-            )
+            if data["method"] == Payment.Method.ECOCASH:
+                payment = record_ecocash(
+                    event=event,
+                    contact=registrations[0].contact,
+                    registrations=registrations,
+                    organiser=request.user,
+                    txn=data["ecocash_txn"],
+                    payer_phone=data["payer_phone"],
+                    note=data["note"],
+                    request=request,
+                )
+            else:
+                payment = record_cash(
+                    event=event,
+                    contact=registrations[0].contact,
+                    registrations=registrations,
+                    organiser=request.user,
+                    note=data["note"],
+                    request=request,
+                )
         except PaymentRefused as error:
             return Response(
                 {"detail": error.message, "code": error.code}, status=http.HTTP_409_CONFLICT
             )
 
-        record(
-            "payments.record_cash",
-            f"{request.user.get_full_name()} received {payment.currency} {payment.amount} "
-            f"in cash from {payment.contact.full_name} ({payment.contact.phone}) for "
-            f"{event.name} — {payment.items.count()} registration(s), {payment.reference}.",
-            request=request,
-            event=event,
-            target=payment,
-        )
+        who = request.user.get_full_name()
+        if payment.method == Payment.Method.ECOCASH:
+            record(
+                "payments.record_ecocash",
+                f"{who} captured EcoCash {payment.ecocash_txn} — {payment.currency} "
+                f"{payment.amount} from {payment.contact.full_name} to {payment.paid_to}, for "
+                f"{payment.items.count()} registration(s) ({payment.reference}). Waiting for "
+                "the treasurer.",
+                request=request,
+                event=event,
+                target=payment,
+                changes={"ecocash_txn": payment.ecocash_txn, "paid_to": payment.paid_to,
+                         "amount": str(payment.amount), "currency": payment.currency},
+            )
+        else:
+            record(
+                "payments.record_cash",
+                f"{who} received {payment.currency} {payment.amount} in cash from "
+                f"{payment.contact.full_name} ({payment.contact.phone}) for {event.name} — "
+                f"{payment.items.count()} registration(s), {payment.reference}, receipt "
+                f"{payment.receipt_no}.",
+                request=request,
+                event=event,
+                target=payment,
+                changes={"receipt_no": payment.receipt_no, "amount": str(payment.amount),
+                         "currency": payment.currency},
+            )
         return Response(PaymentSerializer(payment).data, status=http.HTTP_201_CREATED)
+
+
+class VerifyPayments(APIView):
+    """
+    The treasurer's check, for several payments at once.
+
+    EcoCash payments found on the statement are settled; cash an organiser has
+    handed over is marked received. Each is checked on its own — one the
+    treasurer captured themselves, or one already done, is reported back and
+    the rest go through.
+    """
+
+    permission_classes = [EventPermission]
+    required_permission = "payments.verify"
+
+    def get_event(self):
+        if not hasattr(self, "_event"):
+            self._event = get_object_or_404(Event, pk=self.kwargs["event_id"])
+        return self._event
+
+    def post(self, request, event_id):
+        event = self.get_event()
+        form = VerifySerializer(data=request.data)
+        form.is_valid(raise_exception=True)
+        note = form.validated_data["note"]
+
+        payments = Payment.objects.filter(
+            event=event, reference__in=form.validated_data["references"]
+        ).select_related("contact", "recorded_by")
+        region = region_limit(request.user, event)
+        if region is not None:
+            payments = payments.filter(items__registration__region_id=region).distinct()
+
+        done, refused = [], []
+        found = {payment.reference: payment for payment in payments}
+        for reference in form.validated_data["references"]:
+            payment = found.get(reference)
+            if payment is None:
+                refused.append({"reference": reference, "detail": "Not a payment for this event."})
+                continue
+            try:
+                payment = verify(payment, request.user, note)
+            except PaymentRefused as error:
+                refused.append({"reference": reference, "detail": error.message,
+                                "code": error.code})
+                continue
+
+            captured_by = payment.recorded_by.get_full_name() if payment.recorded_by else "—"
+            if payment.method == Payment.Method.ECOCASH:
+                summary = (
+                    f"{request.user.get_full_name()} verified EcoCash {payment.ecocash_txn} on "
+                    f"the statement — {payment.currency} {payment.amount} to {payment.paid_to}, "
+                    f"captured by {captured_by} ({payment.reference}, receipt "
+                    f"{payment.receipt_no})."
+                )
+            else:
+                summary = (
+                    f"{request.user.get_full_name()} received {payment.currency} "
+                    f"{payment.amount} cash from {captured_by} ({payment.reference}, receipt "
+                    f"{payment.receipt_no})."
+                )
+            record(
+                "payments.verify",
+                summary + (f" Note: {note}" if note else ""),
+                request=request,
+                event=event,
+                target=payment,
+                changes={"method": payment.method, "amount": str(payment.amount),
+                         "currency": payment.currency, "receipt_no": payment.receipt_no},
+            )
+            done.append(PaymentSerializer(payment).data)
+
+        return Response({"verified": done, "refused": refused})
+
+
+class ReceivingNumbers(APIView):
+    """
+    The EcoCash number members pay into: the one in force now, and every one
+    before it. Set by a treasurer — for one event by its treasurer, for the
+    whole church by the overall treasurer.
+    """
+
+    permission_classes = [method_permissions(GET="payments.view", POST="payments.verify")]
+
+    def get_event(self):
+        if not hasattr(self, "_event"):
+            self._event = get_object_or_404(Event, pk=self.kwargs["event_id"])
+        return self._event
+
+    def get(self, request, event_id):
+        from django.db.models import Count
+
+        event = self.get_event()
+        history = (
+            ReceivingNumber.objects.filter(Q(event=event) | Q(event__isnull=True))
+            .select_related("set_by")
+            .annotate(payment_count=Count("payments", filter=Q(payments__event=event)))
+        )
+        current = ReceivingNumber.in_force(event)
+        return Response(
+            {
+                "current": ReceivingNumberSerializer(current).data if current else None,
+                "history": ReceivingNumberSerializer(history, many=True).data,
+                "can_set_church_wide": _can_set_church_wide(request.user),
+            }
+        )
+
+    def post(self, request, event_id):
+        from django.utils import timezone
+
+        event = self.get_event()
+        church_wide = bool(request.data.get("church_wide"))
+        if church_wide and not _can_set_church_wide(request.user):
+            return Response(
+                {"detail": "The church-wide number is set by the overall treasurer."},
+                status=http.HTTP_403_FORBIDDEN,
+            )
+        form = ReceivingNumberSerializer(data=request.data)
+        form.is_valid(raise_exception=True)
+        in_use_from = form.validated_data.get("in_use_from") or timezone.now()
+        number = form.save(
+            event=None if church_wide else event, set_by=request.user, in_use_from=in_use_from
+        )
+
+        record(
+            "payments.ecocash_number",
+            f"{request.user.get_full_name()} set the "
+            f"{'church-wide' if church_wide else event.name} EcoCash number to "
+            f"{number.number} ({number.account_name}), in use from "
+            f"{timezone.localtime(in_use_from):%d %b %Y %H:%M}"
+            + (f". {number.note}" if number.note else "."),
+            request=request,
+            event=None if church_wide else event,
+            target=number,
+            changes={"number": number.number, "account_name": number.account_name,
+                     "in_use_from": in_use_from.isoformat(), "church_wide": church_wide},
+        )
+        return Response(ReceivingNumberSerializer(number).data, status=http.HTTP_201_CREATED)
+
+
+class _EventDownload(APIView):
+    """A document about one event, recorded before it is made."""
+
+    permission_classes = [EventPermission]
+
+    def get_event(self):
+        if not hasattr(self, "_event"):
+            self._event = get_object_or_404(Event, pk=self.kwargs["event_id"])
+        return self._event
+
+
+class PaymentsExport(_EventDownload):
+    """The payments list as a spreadsheet, with the screen's own filters."""
+
+    required_permission = "reports.export"
+
+    def get(self, request, event_id):
+        from accounts.access import has_permission
+        from common import documents
+
+        from .reports import payments_for, payments_spreadsheet
+
+        event = self.get_event()
+        if not has_permission(request.user, "payments.view", event):
+            return Response(status=http.HTTP_403_FORBIDDEN)
+        region = region_limit(request.user, event)
+        payments = filter_payments(payments_for(event, region), request.query_params)
+        payments = list(payments.order_by("created_at"))
+
+        filters = {k: v for k, v in request.query_params.items() if v}
+        try:
+            entry = documents.record_download(
+                action="reports.export",
+                summary=(
+                    f"{request.user.get_full_name()} downloaded the payments list for "
+                    f"{event.name} — {len(payments)} payment(s)"
+                    + (" for their region" if region is not None else "")
+                    + "."
+                ),
+                request=request,
+                event=event,
+                changes={"document": "payments.xlsx", "rows": len(payments),
+                         "filters": filters, "region": region},
+            )
+        except documents.NotRecorded:
+            return documents.refused_unrecorded()
+
+        reference = documents.reference_for(event, "PAY", entry)
+        content = payments_spreadsheet(
+            payments, event=event, entry=entry, user=request.user, reference=reference
+        )
+        return documents.respond(
+            content, f"{event.code or 'event'}-payments-{entry.seq}.xlsx", "xlsx"
+        )
+
+
+class TreasurerReport(_EventDownload):
+    """The treasurer's report on the church's letterhead, as a PDF."""
+
+    required_permission = "reports.financial"
+
+    def get(self, request, event_id):
+        from common import documents
+
+        from .reports import treasurer_report
+
+        event = self.get_event()
+        region = region_limit(request.user, event)
+        try:
+            entry = documents.record_download(
+                action="reports.treasurer",
+                summary=(
+                    f"{request.user.get_full_name()} produced the treasurer's report for "
+                    f"{event.name}."
+                ),
+                request=request,
+                event=event,
+                changes={"document": "treasurer-report.pdf", "region": region},
+            )
+        except documents.NotRecorded:
+            return documents.refused_unrecorded()
+
+        reference = documents.reference_for(event, "TR", entry)
+        content = treasurer_report(
+            event, entry=entry, user=request.user, reference=reference, region=region
+        )
+        return documents.respond(
+            content, f"{event.code or 'event'}-treasurer-report-{entry.seq}.pdf", "pdf"
+        )
+
+
+def _can_set_church_wide(user):
+    from accounts.access import grants
+
+    if user.is_superuser:
+        return True
+    codes, all_events = grants(user)
+    return "payments.verify" in codes and all_events
 
 
 class PaymentDetail(APIView):
@@ -401,6 +713,37 @@ class RefreshPayment(PaymentDetail):
                 event=payment.event,
                 target=payment,
             )
+        return Response(PaymentSerializer(payment).data)
+
+
+class RejectPayment(PaymentDetail):
+    """An EcoCash payment the treasurer could not find on the statement."""
+
+    required_permission = "payments.verify"
+
+    def post(self, request, reference):
+        payment = self.get_payment()
+        region = region_limit(request.user, payment.event)
+        if region is not None and not payment.items.filter(registration__region_id=region).exists():
+            return Response(status=http.HTTP_404_NOT_FOUND)
+        try:
+            payment, claimed = reject(payment, request.user, request.data.get("reason"))
+        except PaymentRefused as error:
+            return Response(
+                {"detail": error.message, "code": error.code}, status=http.HTTP_409_CONFLICT
+            )
+
+        captured_by = payment.recorded_by.get_full_name() if payment.recorded_by else "—"
+        record(
+            "payments.reject",
+            f"{request.user.get_full_name()} did not accept EcoCash {claimed} "
+            f"({payment.currency} {payment.amount}, captured by {captured_by}, "
+            f"{payment.reference}): {payment.verify_note.split(': ', 1)[-1]}",
+            request=request,
+            event=payment.event,
+            target=payment,
+            changes={"ecocash_txn": [claimed, None], "status": ["pending", "failed"]},
+        )
         return Response(PaymentSerializer(payment).data)
 
 

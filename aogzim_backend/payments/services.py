@@ -68,6 +68,25 @@ def build_payment(*, event, contact, registrations, method, recorded_by=None):
     if not payable:
         raise PaymentRefused("There is nothing outstanding on those registrations.", "settled")
 
+    # An EcoCash payment waiting for the treasurer already covers these. A
+    # second one — cash at another desk, say — would take the money twice.
+    waiting = (
+        Payment.objects.filter(
+            method=Payment.Method.ECOCASH,
+            status=Payment.Status.PENDING,
+            items__registration__in=payable,
+        )
+        .select_related("recorded_by")
+        .first()
+    )
+    if waiting:
+        who = waiting.recorded_by.get_full_name() if waiting.recorded_by else "an organiser"
+        raise PaymentRefused(
+            f"An EcoCash payment for these ({waiting.reference}, captured by {who}) is "
+            "waiting for the treasurer to check it. It cannot be paid twice.",
+            "awaiting_verification",
+        )
+
     total = sum(registration.amount for registration in payable)
     if total <= 0:
         raise PaymentRefused("Those registrations cost nothing.", "free")
@@ -318,6 +337,218 @@ def record_cash(*, event, contact, registrations, organiser, note="", request=No
 
     payment.mark_paid(note=note or f"Cash received by {organiser.get_full_name()}")
     return payment
+
+
+# ------------------------------------------------------------------ EcoCash --
+#
+# There is no gateway: the member sends money to the church's EcoCash number
+# and gets an SMS with a transaction ID. The organiser captures that ID; the
+# treasurer finds it on the EcoCash statement and verifies it. Only then is the
+# registration confirmed. Two people, and the ID can be claimed once.
+
+TXN_ALLOWED = set("ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789.-")
+
+
+def clean_txn(value):
+    """EcoCash IDs are read off a phone: spaces and lower case creep in."""
+    txn = "".join((value or "").split()).upper()
+    if not 6 <= len(txn) <= 40 or not set(txn) <= TXN_ALLOWED:
+        raise PaymentRefused(
+            "That does not look like an EcoCash transaction ID. Copy it from the "
+            "payer's EcoCash message — letters, numbers and dots.",
+            "ecocash_txn",
+        )
+    return txn
+
+
+def _already_claimed(txn):
+    taken = Payment.objects.filter(ecocash_txn=txn).select_related("recorded_by").first()
+    if taken is None:
+        return None
+    who = taken.recorded_by.get_full_name() if taken.recorded_by else "someone"
+    return PaymentRefused(
+        f"EcoCash transaction {txn} is already captured — {taken.reference}, by {who}, "
+        f"on {timezone.localtime(taken.created_at):%d %b %Y}. One transaction pays once.",
+        "duplicate_txn",
+    )
+
+
+@transaction.atomic
+def record_ecocash(*, event, contact, registrations, organiser, txn, payer_phone="",
+                   note="", request=None):
+    """Captures an EcoCash payment. It stays pending until a treasurer verifies it."""
+    from common.phone import try_normalise
+
+    from .models import ReceivingNumber
+
+    txn = clean_txn(txn)
+    if error := _already_claimed(txn):
+        raise error
+
+    number = ReceivingNumber.in_force(event)
+    if number is None:
+        raise PaymentRefused(
+            "No EcoCash number is set for this event yet, so there is nothing to check "
+            "this payment against. The treasurer sets it under Payments.",
+            "no_number",
+        )
+
+    payment = build_payment(
+        event=event,
+        contact=contact,
+        registrations=registrations,
+        method=Payment.Method.ECOCASH,
+        recorded_by=organiser,
+    )
+    payment.ecocash_txn = txn
+    payment.payer_phone = try_normalise(payer_phone) if payer_phone else ""
+    payment.paid_to = number.number
+    payment.receiving_number = number
+    payment.received_note = (note or "")[:300]
+    try:
+        with transaction.atomic():
+            payment.save(update_fields=[
+                "ecocash_txn", "payer_phone", "paid_to", "receiving_number",
+                "received_note", "updated_at",
+            ])
+    except IntegrityError:
+        # Two desks typed the same ID in the same second; the constraint held.
+        raise _already_claimed(txn) or PaymentRefused("That transaction is already captured.",
+                                                      "duplicate_txn") from None
+
+    PaymentTransaction.objects.create(
+        payment=payment,
+        provider="ecocash",
+        provider_reference=f"ecocash:{payment.reference}:captured",
+        kind=PaymentTransaction.Kind.MANUAL,
+        status_reported="Captured",
+        amount_reported=payment.amount,
+        signature_valid=False,
+        payload={
+            "transaction_id": txn,
+            "payer_phone": payment.payer_phone,
+            "paid_to": number.number,
+            "captured_by": organiser.get_full_name(),
+            "note": note,
+            "ip": _client_ip(request),
+        },
+        note="Captured by an organiser; waiting for the treasurer.",
+    )
+    return payment
+
+
+class VerifyRefused(PaymentRefused):
+    pass
+
+
+def _two_person():
+    from django.conf import settings
+
+    return getattr(settings, "FINANCE_TWO_PERSON", True)
+
+
+def needs_verification(payment):
+    """EcoCash not yet checked on the statement, or cash not yet with the treasurer."""
+    if payment.verified_at is not None:
+        return False
+    if payment.method == Payment.Method.ECOCASH:
+        return payment.status == Payment.Status.PENDING
+    if payment.method == Payment.Method.CASH:
+        return payment.status == Payment.Status.PAID
+    return False
+
+
+@transaction.atomic
+def verify(payment, user, note=""):
+    """
+    The treasurer's check.
+
+    EcoCash: the transaction is on the statement, for this amount, to this
+    number — the payment is settled and the registrations confirmed.
+
+    Cash: the organiser has handed the money over. The member was confirmed
+    when they paid; this records that the money reached the treasurer.
+    """
+    payment = Payment.objects.select_for_update().get(pk=payment.pk)
+    if not needs_verification(payment):
+        raise VerifyRefused(
+            f"{payment.reference} has nothing waiting to be checked.", "nothing_to_verify"
+        )
+    if _two_person() and payment.recorded_by_id == user.pk:
+        raise VerifyRefused(
+            f"You captured {payment.reference}, so somebody else must check it.", "two_person"
+        )
+
+    payment.verified_by = user
+    payment.verified_at = timezone.now()
+    payment.verify_note = (note or "")[:300]
+    payment.save(update_fields=["verified_by", "verified_at", "verify_note", "updated_at"])
+
+    if payment.method == Payment.Method.ECOCASH:
+        PaymentTransaction.objects.create(
+            payment=payment,
+            provider="ecocash",
+            provider_reference=f"ecocash:{payment.reference}:verified",
+            kind=PaymentTransaction.Kind.MANUAL,
+            status_reported="Verified",
+            amount_reported=payment.amount,
+            signature_valid=True,
+            processed=True,
+            processed_at=timezone.now(),
+            payload={"transaction_id": payment.ecocash_txn, "verified_by": user.get_full_name(),
+                     "note": note},
+            note="Found on the EcoCash statement.",
+        )
+        payment.mark_paid(note=f"EcoCash {payment.ecocash_txn}, verified by {user.get_full_name()}")
+    return payment
+
+
+@transaction.atomic
+def reject(payment, user, reason):
+    """
+    The transaction is not on the statement, or not for this amount.
+
+    The payment fails and the registrations owe again. The ID is released, so
+    a mistyped one can be captured correctly; what was claimed stays on the
+    transaction log and in the audit entry.
+    """
+    reason = " ".join((reason or "").split())
+    if not reason:
+        raise VerifyRefused("Say what is wrong — the organiser will see it.", "reason")
+    payment = Payment.objects.select_for_update().get(pk=payment.pk)
+    if payment.method != Payment.Method.ECOCASH or payment.status != Payment.Status.PENDING:
+        raise VerifyRefused(
+            f"{payment.reference} is not an EcoCash payment waiting to be checked.",
+            "nothing_to_verify",
+        )
+    if _two_person() and payment.recorded_by_id == user.pk:
+        raise VerifyRefused(
+            f"You captured {payment.reference}, so somebody else must check it.", "two_person"
+        )
+
+    claimed = payment.ecocash_txn
+    PaymentTransaction.objects.create(
+        payment=payment,
+        provider="ecocash",
+        provider_reference=f"ecocash:{payment.reference}:rejected",
+        kind=PaymentTransaction.Kind.MANUAL,
+        status_reported="Rejected",
+        amount_reported=payment.amount,
+        signature_valid=True,
+        processed=True,
+        processed_at=timezone.now(),
+        payload={"transaction_id": claimed, "rejected_by": user.get_full_name(),
+                 "reason": reason},
+        note=reason[:300],
+    )
+    payment.ecocash_txn = None
+    payment.verified_by = user
+    payment.verified_at = timezone.now()
+    payment.verify_note = f"Rejected {claimed}: {reason}"[:300]
+    payment.save(update_fields=["ecocash_txn", "verified_by", "verified_at", "verify_note",
+                                "updated_at"])
+    payment.mark_failed(note=f"EcoCash {claimed} not verified: {reason}")
+    return payment, claimed
 
 
 # ------------------------------------------------------------------ helpers --

@@ -561,7 +561,25 @@ class PublicEventDetailSerializer(PublicEventSerializer):
             "contact_phone",
             "contact_email",
             "programme_published",
+            "ecocash",
         ]
+
+    ecocash = serializers.SerializerMethodField()
+
+    def get_ecocash(self, event):
+        """
+        Where to send EcoCash for this event, today. Members are told the
+        number and the name EcoCash will show them, so they can see they are
+        paying the church and not somebody using its name.
+        """
+        if not event.payment_required:
+            return None
+        from payments.models import ReceivingNumber
+
+        number = ReceivingNumber.in_force(event)
+        if number is None:
+            return None
+        return {"number": number.number, "account_name": number.account_name}
 
     def get_custom_fields(self, event):
         questions = [field for field in event.custom_fields.all() if field.is_active]
